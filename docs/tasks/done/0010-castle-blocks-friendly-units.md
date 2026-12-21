@@ -8,8 +8,8 @@ Friendly ground units can't walk through the castle. Right now the player charac
 
 ## Scope
 ### Castle
-- [ ] Friendly ground units that would end up inside the castle cylinder are pushed back out to its wall
-- [ ] Units slide along the wall instead of sticking to it, so walking into it at an angle still moves them around it
+- [x] Friendly ground units that would end up inside the castle cylinder are pushed back out to its wall
+- [x] Units slide along the wall instead of sticking to it, so walking into it at an angle still moves them around it
 
 ## Out of scope
 - Archers, who stand on the walls and patrol along them (task 0008).
@@ -17,6 +17,6 @@ Friendly ground units can't walk through the castle. Right now the player charac
 - Collectors, who will need a way into the castle to deliver gold (milestone 2).
 
 ## Acceptance criteria
-- [ ] Tests: the player character walking into the castle stops at its wall.
-- [ ] Tests: a knight knocked back into the castle ends up outside it.
-- [ ] Tests: a unit walking into the wall at an angle slides along it.
+- [x] Tests: the player character walking into the castle stops at its wall.
+- [x] Tests: a knight knocked back into the castle ends up outside it.
+- [x] Tests: a unit walking into the wall at an angle slides along it.

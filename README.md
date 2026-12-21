@@ -4,7 +4,7 @@
 
 ## Status
 
-🛠️ **Milestone 1: First playable** is in progress. See [`docs/tasks/`](docs/tasks/README.md).
+🎮 **Milestone 1: First playable** is done: fight, collect gold, buy knights and archers, and hold out as long as you can. **Milestone 2: Upgrades and automation** is next. See [`docs/tasks/`](docs/tasks/README.md).
 
 ## Documentation
 

@@ -3,6 +3,9 @@
 //! The castle is immovable and has health. A monster that runs into it damages it, bounces
 //! off a fair distance and is stunned for a moment. The castle flashes and shakes when hit,
 //! and the run ends when its health reaches zero.
+//!
+//! Friendly ground units, such as knights and the player character, can't walk through the
+//! castle either. They're stopped at its wall and slide along it.
 
 use std::time::Duration;
 
@@ -11,7 +14,7 @@ use bevy::prelude::*;
 use crate::{
     GameState, GameSystems,
     collision::{Collider, Collision, Side},
-    combat::Recovering,
+    combat::{Projectile, Recovering},
     configure_game_systems,
     movement::Knockback,
 };
@@ -94,6 +97,11 @@ impl Plugin for CastlePlugin {
                     // shake still finish on the game over screen.
                     show_castle_hits.after(GameSystems::ResolveCollisions),
                     update_health_bar,
+                    // After all movement, and before collisions, so that units are never
+                    // seen inside the castle.
+                    keep_friendly_units_outside
+                        .after(GameSystems::Move)
+                        .before(GameSystems::DetectCollisions),
                 ),
             );
     }
@@ -183,6 +191,35 @@ fn resolve_castle_hits(
     }
 }
 
+/// Moves friendly ground units that ended up inside the castle back out to its wall.
+///
+/// Only the part of their movement that points into the castle is undone, so a unit
+/// walking into the wall at an angle slides along it. Units above the castle, and
+/// projectiles, aren't affected.
+fn keep_friendly_units_outside(
+    mut units: Query<(&mut Transform, &Collider, &Side), (Without<Castle>, Without<Projectile>)>,
+    castles: Query<&Transform, With<Castle>>,
+) {
+    let Ok(castle) = castles.single() else {
+        return;
+    };
+    let center = castle.translation.with_y(0.0);
+    for (mut transform, collider, side) in &mut units {
+        if *side != Side::Player || transform.translation.y >= CASTLE_HEIGHT {
+            continue;
+        }
+        let offset = transform.translation.with_y(0.0) - center;
+        let min_distance = CASTLE_RADIUS + collider.radius;
+        if offset.length_squared() >= min_distance * min_distance {
+            continue;
+        }
+        // A unit exactly in the center goes out toward the camera.
+        let outward = offset.normalize_or(Vec3::Z);
+        let outside = center + outward * min_distance;
+        transform.translation = outside.with_y(transform.translation.y);
+    }
+}
+
 /// Flashes and shakes the castle model while the castle is hit.
 fn show_castle_hits(
     mut commands: Commands,
@@ -263,12 +300,20 @@ mod tests {
     use crate::{
         collision::CollisionPlugin,
         combat::CombatPlugin,
+        knights::knight,
         monsters::{MonstersPlugin, monster},
-        movement::MovementPlugin,
+        movement::{Knockback, MovementPlugin},
+        player::{PLAYER_RADIUS, Player, PlayerPlugin},
     };
     use bevy::time::TimeUpdateStrategy;
 
     fn app() -> App {
+        let mut app = base_app();
+        app.update();
+        app
+    }
+
+    fn base_app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
@@ -283,7 +328,6 @@ mod tests {
                 MonstersPlugin,
                 CastlePlugin,
             ));
-        app.update();
         app
     }
 
@@ -433,5 +477,87 @@ mod tests {
             .unwrap()
             .width;
         assert_eq!(width, Val::Percent(25.0));
+    }
+
+    fn ground_distance(app: &App, entity: Entity) -> f32 {
+        app.world()
+            .get::<Transform>(entity)
+            .unwrap()
+            .translation
+            .with_y(0.0)
+            .length()
+    }
+
+    /// The castle test app plus the player character, steered by held-down keys.
+    fn app_with_player() -> (App, Entity) {
+        let mut app = base_app();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(PlayerPlugin);
+        app.update();
+        let player = app
+            .world_mut()
+            .query_filtered::<Entity, With<Player>>()
+            .single(app.world())
+            .unwrap();
+        (app, player)
+    }
+
+    fn hold(app: &mut App, key: KeyCode, frames: u32) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn the_player_walking_into_the_castle_stops_at_its_wall() {
+        let (mut app, player) = app_with_player();
+        let wall = CASTLE_RADIUS + PLAYER_RADIUS;
+
+        // The player starts at the gate facing the camera. W walks straight at the castle.
+        hold(&mut app, KeyCode::KeyW, 100);
+
+        let distance = ground_distance(&app, player);
+        assert!((distance - wall).abs() < 1e-3, "{distance}");
+    }
+
+    #[test]
+    fn a_unit_walking_into_the_wall_at_an_angle_slides_along_it() {
+        let (mut app, player) = app_with_player();
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = Vec3::new(1.0, 0.0, CASTLE_RADIUS + 3.0);
+
+        // Walking north for 3 seconds would cross the castle if it weren't there.
+        hold(&mut app, KeyCode::KeyW, 150);
+
+        let position = app.world().get::<Transform>(player).unwrap().translation;
+        assert!(position.z < 0.0, "got around the castle: {position}");
+        assert!(
+            position.x > 0.0,
+            "around the side it was closer to: {position}"
+        );
+        assert!(ground_distance(&app, player) >= CASTLE_RADIUS + PLAYER_RADIUS - 1e-3);
+    }
+
+    #[test]
+    fn a_knight_knocked_back_into_the_castle_ends_up_outside() {
+        let mut app = app();
+        let knight = app
+            .world_mut()
+            .spawn(knight(Vec3::new(CASTLE_RADIUS + 1.0, 0.0, 0.0)))
+            .id();
+        app.world_mut()
+            .get_mut::<Knockback>(knight)
+            .unwrap()
+            .push(Vec3::NEG_X, 6.0);
+
+        for _ in 0..50 {
+            app.update();
+            assert!(ground_distance(&app, knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
+        }
     }
 }
