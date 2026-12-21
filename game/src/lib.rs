@@ -5,6 +5,8 @@
 use bevy::prelude::*;
 
 pub mod billboard;
+pub mod collision;
+pub mod combat;
 pub mod movement;
 pub mod scene;
 
@@ -17,6 +19,36 @@ impl Plugin for GamePlugin {
             scene::ScenePlugin,
             movement::MovementPlugin,
             billboard::BillboardPlugin,
+            collision::CollisionPlugin,
+            combat::CombatPlugin,
         ));
     }
+}
+
+/// The order of the game's systems within each frame, in [`Update`].
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum GameSystems {
+    /// Units move: walking, knockback, and timers that free them up again.
+    Move,
+    /// Overlapping colliders are found and reported as messages.
+    DetectCollisions,
+    /// Collisions are turned into damage, knockback and recovery.
+    ResolveCollisions,
+    /// Visual feedback for what happened this frame, such as hit flashes.
+    Feedback,
+}
+
+/// Orders the [`GameSystems`] sets. Every plugin that uses them calls this, so plugins
+/// also work on their own, such as in tests.
+pub(crate) fn configure_game_systems(app: &mut App) {
+    app.configure_sets(
+        Update,
+        (
+            GameSystems::Move,
+            GameSystems::DetectCollisions,
+            GameSystems::ResolveCollisions,
+            GameSystems::Feedback,
+        )
+            .chain(),
+    );
 }

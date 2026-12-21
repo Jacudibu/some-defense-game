@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 bevy = "0.20.1"
+
+[lints]
+workspace = true

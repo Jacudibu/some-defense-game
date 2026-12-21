@@ -1,0 +1,271 @@
+//! What happens when a player unit and a monster collide (see `docs/gdd/combat.md`):
+//! the monster takes damage, both are knocked away from each other, the monster flashes,
+//! and the player unit needs a moment to recover.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+
+use crate::{
+    GameSystems, billboard::HitFlash, collision::Collision, configure_game_systems,
+    movement::Knockback,
+};
+
+/// Hit points of a monster. It dies when they reach zero. Player units have no health.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Health(pub f32);
+
+/// Damage a player unit deals per hit.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Damage(pub f32);
+
+/// How far this unit pushes whatever it collides with, in world units.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[require(Knockback)]
+pub struct KnockbackPower(pub f32);
+
+/// How long a player unit recovers after dealing damage.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct RecoveryTime(pub Duration);
+
+/// A player unit that has just dealt damage. Until the timer runs out it doesn't move,
+/// attack or collide, so monsters can walk straight through it.
+#[derive(Component, Debug, Clone)]
+pub struct Recovering(pub Timer);
+
+impl Recovering {
+    pub fn for_duration(duration: Duration) -> Self {
+        Self(Timer::new(duration, TimerMode::Once))
+    }
+}
+
+/// A monster died. Its position is where it dropped its loot.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct MonsterKilled {
+    pub position: Vec3,
+}
+
+pub struct CombatPlugin;
+
+impl Plugin for CombatPlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.add_message::<MonsterKilled>()
+            .add_systems(Update, tick_recovery.in_set(GameSystems::Move))
+            .add_systems(
+                Update,
+                resolve_collisions.in_set(GameSystems::ResolveCollisions),
+            );
+    }
+}
+
+fn resolve_collisions(
+    mut commands: Commands,
+    mut collisions: MessageReader<Collision>,
+    mut players: Query<
+        (
+            &Transform,
+            &KnockbackPower,
+            &Damage,
+            &RecoveryTime,
+            &mut Knockback,
+        ),
+        Without<Health>,
+    >,
+    mut monsters: Query<(&Transform, &KnockbackPower, &mut Health, &mut Knockback)>,
+    mut killed: MessageWriter<MonsterKilled>,
+) {
+    for collision in collisions.read() {
+        let Ok((player_transform, player_power, damage, recovery, mut player_knockback)) =
+            players.get_mut(collision.player)
+        else {
+            continue;
+        };
+        let Ok((monster_transform, monster_power, mut health, mut monster_knockback)) =
+            monsters.get_mut(collision.monster)
+        else {
+            continue;
+        };
+        if health.0 <= 0.0 {
+            // Already killed by another unit this frame.
+            continue;
+        }
+
+        // Push both apart along the ground. If they stand exactly on top of each other,
+        // any direction will do.
+        let direction = (monster_transform.translation - player_transform.translation)
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        monster_knockback.push(direction, player_power.0);
+        player_knockback.push(-direction, monster_power.0);
+
+        health.0 -= damage.0;
+        commands
+            .entity(collision.player)
+            .insert(Recovering::for_duration(recovery.0));
+        if health.0 <= 0.0 {
+            commands.entity(collision.monster).despawn();
+            killed.write(MonsterKilled {
+                position: monster_transform.translation,
+            });
+        } else {
+            commands
+                .entity(collision.monster)
+                .insert(HitFlash::default());
+        }
+    }
+}
+
+fn tick_recovery(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut units: Query<(Entity, &mut Recovering)>,
+) {
+    for (unit, mut recovering) in &mut units {
+        if recovering.0.tick(time.delta()).is_finished() {
+            commands.entity(unit).remove::<Recovering>();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        collision::{Collider, CollisionPlugin, Side},
+        movement::MovementPlugin,
+    };
+    use bevy::time::TimeUpdateStrategy;
+
+    const COLLIDER: Collider = Collider {
+        radius: 0.5,
+        height: 1.5,
+    };
+    const RECOVERY: Duration = Duration::from_millis(500);
+
+    #[derive(Resource, Default)]
+    struct Killed(Vec<MonsterKilled>);
+
+    fn record_kills(mut reader: MessageReader<MonsterKilled>, mut killed: ResMut<Killed>) {
+        killed.0.extend(reader.read().copied());
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            MovementPlugin,
+            CollisionPlugin,
+            CombatPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            20,
+        )))
+        .init_resource::<Killed>()
+        .add_systems(Update, record_kills.after(GameSystems::ResolveCollisions));
+        app
+    }
+
+    fn spawn_knight(app: &mut App, x: f32) -> Entity {
+        app.world_mut()
+            .spawn((
+                Transform::from_xyz(x, 0.0, 0.0),
+                COLLIDER,
+                Side::Player,
+                Damage(1.0),
+                KnockbackPower(3.0),
+                RecoveryTime(RECOVERY),
+            ))
+            .id()
+    }
+
+    fn spawn_monster(app: &mut App, x: f32, health: f32) -> Entity {
+        app.world_mut()
+            .spawn((
+                Transform::from_xyz(x, 0.0, 0.0),
+                COLLIDER,
+                Side::Monster,
+                Health(health),
+                KnockbackPower(1.0),
+            ))
+            .id()
+    }
+
+    fn x(app: &App, entity: Entity) -> f32 {
+        app.world().get::<Transform>(entity).unwrap().translation.x
+    }
+
+    #[test]
+    fn a_collision_damages_the_monster_once_and_pushes_both_apart() {
+        let mut app = app();
+        let knight = spawn_knight(&mut app, 0.0);
+        let monster = spawn_monster(&mut app, 0.5, 5.0);
+
+        for _ in 0..10 {
+            app.update();
+        }
+
+        assert_eq!(app.world().get::<Health>(monster), Some(&Health(4.0)));
+        assert!(x(&app, knight) < 0.0, "knight is pushed back");
+        assert!(x(&app, monster) > 0.5, "monster is pushed back");
+        // The knight's push is stronger, so the monster travels further.
+        assert!(x(&app, monster) - 0.5 > -x(&app, knight));
+    }
+
+    #[test]
+    fn hits_make_the_monster_flash_and_the_knight_recover() {
+        let mut app = app();
+        let knight = spawn_knight(&mut app, 0.0);
+        let monster = spawn_monster(&mut app, 0.5, 5.0);
+
+        app.update();
+
+        assert!(app.world().get::<HitFlash>(monster).is_some());
+        assert!(app.world().get::<Recovering>(knight).is_some());
+    }
+
+    #[test]
+    fn recovery_ends_after_the_recovery_time() {
+        let mut app = app();
+        let knight = spawn_knight(&mut app, 0.0);
+        spawn_monster(&mut app, 0.5, 5.0);
+
+        app.update();
+        assert!(app.world().get::<Recovering>(knight).is_some());
+
+        let frames = RECOVERY.as_millis() / 20 + 2;
+        for _ in 0..frames {
+            app.update();
+        }
+        assert!(app.world().get::<Recovering>(knight).is_none());
+    }
+
+    #[test]
+    fn monsters_die_at_zero_health() {
+        let mut app = app();
+        spawn_knight(&mut app, 0.0);
+        let monster = spawn_monster(&mut app, 0.5, 1.0);
+
+        app.update();
+
+        assert!(app.world().get_entity(monster).is_err());
+        assert_eq!(
+            app.world().resource::<Killed>().0,
+            vec![MonsterKilled {
+                position: Vec3::new(0.5, 0.0, 0.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_monster_hit_by_two_knights_at_once_dies_only_once() {
+        let mut app = app();
+        spawn_knight(&mut app, 0.0);
+        spawn_knight(&mut app, 1.0);
+        spawn_monster(&mut app, 0.5, 1.0);
+
+        app.update();
+
+        assert_eq!(app.world().resource::<Killed>().0.len(), 1);
+    }
+}

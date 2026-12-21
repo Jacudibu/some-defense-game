@@ -10,3 +10,7 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[workspace.lints.clippy]
+# Bevy system parameters such as queries are long types by nature.
+type_complexity = "allow"

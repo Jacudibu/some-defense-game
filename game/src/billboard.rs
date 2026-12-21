@@ -8,12 +8,14 @@
 //! All quads share one mesh, and all units of the same color share one material, so large
 //! swarms can be drawn in few batches. To switch to real sprites later, only the material
 //! needs a texture.
+//!
+//! Adding [`HitFlash`] to a unit makes its billboard flash white for a moment.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::scene::MainCamera;
+use crate::{GameSystems, configure_game_systems, scene::MainCamera};
 
 /// How a unit looks. Gameplay code adds this to a unit; [`BillboardPlugin`] does the rest.
 ///
@@ -38,6 +40,19 @@ pub struct Billboard;
 #[derive(Component)]
 pub struct Shadow;
 
+/// Makes a unit's billboard flash white for a short moment after it gets hit.
+/// Adding it again while the unit is still flashing restarts the flash.
+#[derive(Component, Debug, Clone)]
+pub struct HitFlash(Timer);
+
+impl Default for HitFlash {
+    fn default() -> Self {
+        Self(Timer::new(HIT_FLASH_DURATION, TimerMode::Once))
+    }
+}
+
+const HIT_FLASH_DURATION: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Height of shadows above the ground, so that they don't flicker against it.
 const SHADOW_HEIGHT: f32 = 0.02;
 const SHADOW_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
@@ -51,6 +66,8 @@ struct BillboardAssets {
     /// A circle with radius 1, lying flat on the ground.
     shadow_mesh: Handle<Mesh>,
     shadow_material: Handle<StandardMaterial>,
+    /// Plain white, shown while a unit flashes.
+    flash_material: Handle<StandardMaterial>,
     /// One material per color, keyed by the color's sRGBA bytes.
     color_materials: HashMap<[u8; 4], Handle<StandardMaterial>>,
 }
@@ -59,8 +76,10 @@ pub struct BillboardPlugin;
 
 impl Plugin for BillboardPlugin {
     fn build(&self, app: &mut App) {
+        configure_game_systems(app);
         app.add_systems(Startup, create_assets)
             .add_systems(Update, spawn_visuals)
+            .add_systems(Update, flash_hit_units.in_set(GameSystems::Feedback))
             .add_systems(
                 PostUpdate,
                 (face_camera, keep_shadows_on_ground).before(TransformSystems::Propagate),
@@ -83,6 +102,12 @@ fn create_assets(
         shadow_material: materials.add(StandardMaterial {
             base_color: SHADOW_COLOR,
             alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        }),
+        flash_material: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            alpha_mode: AlphaMode::Mask(0.5),
             unlit: true,
             ..default()
         }),
@@ -151,6 +176,34 @@ fn face_camera(
     }
 }
 
+/// Shows the flash material on flashing units, and their own color again once the flash ends.
+fn flash_hit_units(
+    mut commands: Commands,
+    time: Res<Time>,
+    assets: Res<BillboardAssets>,
+    mut units: Query<(Entity, &mut HitFlash, &UnitAppearance, &Children)>,
+    mut billboards: Query<&mut MeshMaterial3d<StandardMaterial>, With<Billboard>>,
+) {
+    for (unit, mut flash, appearance, children) in &mut units {
+        let finished = flash.0.tick(time.delta()).is_finished();
+        let material = if finished {
+            let key = appearance.color.to_srgba().to_u8_array();
+            let Some(material) = assets.color_materials.get(&key) else {
+                continue;
+            };
+            commands.entity(unit).remove::<HitFlash>();
+            material
+        } else {
+            &assets.flash_material
+        };
+        for child in children.iter() {
+            if let Ok(mut billboard) = billboards.get_mut(child) {
+                billboard.0 = material.clone();
+            }
+        }
+    }
+}
+
 /// Moves every shadow down to the ground, however high its unit is.
 fn keep_shadows_on_ground(
     units: Query<&Transform, (With<UnitAppearance>, Without<Shadow>)>,
@@ -171,6 +224,9 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(20),
+            ))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .add_plugins((ScenePlugin, BillboardPlugin));
@@ -246,6 +302,43 @@ mod tests {
             .unwrap()
             .translation();
         assert!((position - Vec3::new(2.0, SHADOW_HEIGHT, 3.0)).length() < 1e-5);
+    }
+
+    fn billboard_material(app: &App, unit: Entity) -> Handle<StandardMaterial> {
+        let children = app.world().get::<Children>(unit).unwrap();
+        children
+            .iter()
+            .filter(|&c| app.world().get::<Billboard>(c).is_some())
+            .find_map(|c| app.world().get::<MeshMaterial3d<StandardMaterial>>(c))
+            .map(|m| m.0.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn hit_units_flash_white_and_then_return_to_their_color() {
+        let mut app = app();
+        let unit = app
+            .world_mut()
+            .spawn((Transform::default(), appearance(Color::srgb(1.0, 0.0, 0.0))))
+            .id();
+        app.update();
+        let own_material = billboard_material(&app, unit);
+
+        app.world_mut().entity_mut(unit).insert(HitFlash::default());
+        app.update();
+        let flash_material = app
+            .world()
+            .resource::<BillboardAssets>()
+            .flash_material
+            .clone();
+        assert_eq!(billboard_material(&app, unit), flash_material);
+
+        let frames = HIT_FLASH_DURATION.as_millis() / 20 + 2;
+        for _ in 0..frames {
+            app.update();
+        }
+        assert_eq!(billboard_material(&app, unit), own_material);
+        assert!(app.world().get::<HitFlash>(unit).is_none());
     }
 
     #[test]

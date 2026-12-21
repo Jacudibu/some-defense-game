@@ -11,7 +11,7 @@ A task's folder is its status:
 | [`todo/`](todo/) | Not finished |
 | [`done/`](done/) | Finished |
 
-Each task is worked on in its own feature branch. The branch existing is what shows a task is in progress, so there's no folder for that. The task file moves from `todo/` to `done/` with `git mv` on that branch, and it reaches `main` when the branch is merged.
+Each task is worked on in its own feature branch, named `feature/NNNN-short-title` after the task file. The branch existing is what shows a task is in progress, so there's no folder for that. The task file moves from `todo/` to `done/` with `git mv` on that branch, and it reaches `main` when the branch is merged. The branch is deleted after merging.
 
 ## New tasks
 
