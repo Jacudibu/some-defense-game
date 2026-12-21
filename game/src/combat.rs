@@ -48,6 +48,12 @@ impl Recovering {
 #[derive(Component, Debug, Default)]
 pub struct Projectile;
 
+/// Something was hit, such as a monster by a knight or an arrow, or the castle by a monster.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct HitLanded {
+    pub position: Vec3,
+}
+
 /// A monster died. Its position is where it dropped its loot.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct MonsterKilled {
@@ -60,6 +66,7 @@ impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<MonsterKilled>()
+            .add_message::<HitLanded>()
             .add_systems(Update, tick_recovery.in_set(GameSystems::Move))
             .add_systems(
                 Update,
@@ -85,6 +92,7 @@ fn resolve_collisions(
     >,
     mut monsters: Query<(&Transform, &KnockbackPower, &mut Health, &mut Knockback)>,
     mut killed: MessageWriter<MonsterKilled>,
+    mut hits: MessageWriter<HitLanded>,
 ) {
     // A unit that deals damage goes into recovery, and a projectile is used up, so each
     // attacker hits only one monster per frame, even if it touches several.
@@ -126,6 +134,9 @@ fn resolve_collisions(
 
         attacked.insert(collision.player);
         health.0 -= damage.0;
+        hits.write(HitLanded {
+            position: monster_transform.translation,
+        });
         if is_projectile {
             commands.entity(collision.player).despawn();
         } else if let Some(recovery) = recovery {
@@ -268,6 +279,25 @@ mod tests {
             app.update();
         }
         assert!(app.world().get::<Recovering>(knight).is_none());
+    }
+
+    #[test]
+    fn every_hit_is_reported_for_sound() {
+        let mut app = app();
+        spawn_knight(&mut app, 0.0);
+        let monster = spawn_monster(&mut app, 0.5, 5.0);
+
+        app.update();
+
+        let hits: Vec<_> = app
+            .world()
+            .resource::<Messages<HitLanded>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        let position = app.world().get::<Transform>(monster).unwrap().translation;
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].position.distance(position) < 0.5);
     }
 
     #[test]

@@ -21,6 +21,10 @@ pub struct Gold(pub u32);
 #[derive(Component, Debug, Default)]
 pub struct Coin;
 
+/// The player character picked up a coin.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoinCollected;
+
 /// Marks the on-screen gold counter.
 #[derive(Component)]
 pub struct GoldText;
@@ -31,6 +35,7 @@ impl Plugin for GoldPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<MonsterKilled>()
+            .add_message::<CoinCollected>()
             .init_resource::<Gold>()
             .add_systems(Startup, spawn_gold_text)
             .add_systems(OnEnter(GameState::Playing), reset_gold)
@@ -77,6 +82,7 @@ fn pick_up_coins(
     mut gold: ResMut<Gold>,
     players: Query<(&Transform, &crate::collision::Collider), With<Player>>,
     coins: Query<(Entity, &Transform), With<Coin>>,
+    mut collected: MessageWriter<CoinCollected>,
 ) {
     for (player, collider) in &players {
         let reach = collider.radius + COIN_RADIUS;
@@ -85,6 +91,7 @@ fn pick_up_coins(
             if distance.length_squared() < reach * reach {
                 commands.entity(coin).despawn();
                 gold.0 += COIN_VALUE;
+                collected.write(CoinCollected);
             }
         }
     }
@@ -190,6 +197,14 @@ mod tests {
         app.update();
 
         assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+        assert_eq!(
+            app.world()
+                .resource::<Messages<CoinCollected>>()
+                .iter_current_update_messages()
+                .count(),
+            1,
+            "reported for sound"
+        );
         assert_eq!(coins(&mut app), vec![Vec3::new(-10.0, 0.0, 10.0)]);
     }
 

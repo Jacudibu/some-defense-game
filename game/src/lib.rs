@@ -18,6 +18,7 @@ pub mod player;
 pub mod random;
 pub mod scene;
 pub mod shop;
+pub mod sounds;
 pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.
@@ -25,22 +26,27 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
+        // Core systems and the world.
         app.add_plugins((
+            random::RandomPlugin,
             scene::ScenePlugin,
             movement::MovementPlugin,
             billboard::BillboardPlugin,
             collision::CollisionPlugin,
             combat::CombatPlugin,
-            random::RandomPlugin,
+            castle::CastlePlugin,
+        ));
+        // Units, the economy and the flow of a run.
+        app.add_plugins((
             monsters::MonstersPlugin,
             waves::WavesPlugin,
-            castle::CastlePlugin,
-            game_over::GameOverPlugin,
             player::PlayerPlugin,
-            gold::GoldPlugin,
             knights::KnightsPlugin,
             archers::ArchersPlugin,
+            gold::GoldPlugin,
             shop::ShopPlugin,
+            sounds::SoundsPlugin,
+            game_over::GameOverPlugin,
         ));
     }
 }
@@ -83,7 +89,9 @@ pub(crate) fn configure_game_systems(app: &mut App) {
     if !app.is_plugin_added::<StatesPlugin>() {
         app.add_plugins(StatesPlugin);
     }
-    app.init_state::<GameState>();
+    if !app.world().contains_resource::<State<GameState>>() {
+        app.init_state::<GameState>();
+    }
     app.configure_sets(
         Update,
         (

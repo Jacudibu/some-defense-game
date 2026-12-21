@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use crate::{
     GameState, GameSystems,
     collision::{Collider, Collision, Side},
-    combat::{Projectile, Recovering},
+    combat::{HitLanded, Projectile, Recovering},
     configure_game_systems,
     movement::Knockback,
 };
@@ -89,6 +89,7 @@ impl Plugin for CastlePlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<Collision>()
+            .add_message::<HitLanded>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
             .add_systems(OnEnter(GameState::Playing), repair_castle)
             .add_systems(
@@ -166,6 +167,7 @@ fn resolve_castle_hits(
     mut castles: Query<(&Transform, &mut CastleHealth), With<Castle>>,
     mut monsters: Query<(&Transform, &mut Knockback), Without<Castle>>,
     mut next_state: ResMut<NextState<GameState>>,
+    mut hits: MessageWriter<HitLanded>,
 ) {
     for collision in collisions.read() {
         let Ok((castle_transform, mut health)) = castles.get_mut(collision.player) else {
@@ -187,6 +189,9 @@ fn resolve_castle_hits(
         commands
             .entity(collision.player)
             .insert(CastleHit::default());
+        hits.write(HitLanded {
+            position: monster_transform.translation,
+        });
         if health.current <= 0.0 {
             next_state.set(GameState::GameOver);
         }
