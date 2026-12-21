@@ -1,0 +1,417 @@
+//! Archers and their arrows (see `docs/gdd/combat.md`).
+//!
+//! Archers stand on top of the castle wall and walk along it. Whenever their bow is ready and
+//! a monster is in range, they shoot an arrow in an arc, aimed at where the monster will be
+//! when the arrow comes down. Arrows only hit what they pass through on the way down
+//! (see ADR 0002), and disappear when they reach the ground.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use rand::RngExt;
+
+use crate::{
+    GameSystems, RunScoped,
+    billboard::UnitAppearance,
+    castle::{CASTLE_HEIGHT, CASTLE_RADIUS},
+    collision::{Collider, Side},
+    combat::{Damage, KnockbackPower, Projectile},
+    configure_game_systems,
+    monsters::{MONSTER_HEIGHT, Monster},
+    movement::Velocity,
+    random::GameRng,
+};
+
+/// Archers shoot at monsters up to this far away on the ground, in world units.
+pub const ARCHER_RANGE: f32 = 14.0;
+/// Time between two shots of the same archer.
+pub const ARCHER_FIRE_INTERVAL: Duration = Duration::from_millis(1200);
+/// Walking speed along the wall, in world units per second.
+pub const ARCHER_PATROL_SPEED: f32 = 1.0;
+pub const ARCHER_RADIUS: f32 = 0.4;
+pub const ARCHER_HEIGHT: f32 = 1.4;
+/// Archers walk on this circle on top of the castle, a little inside its outer edge.
+pub const WALL_RADIUS: f32 = CASTLE_RADIUS - 0.6;
+const ARCHER_COLOR: Color = Color::srgb(0.30, 0.75, 0.80);
+
+pub const ARROW_DAMAGE: f32 = 1.0;
+/// How far an arrow pushes the monster it hits, in world units.
+pub const ARROW_KNOCKBACK: f32 = 1.0;
+/// Every arrow takes this long from the bow to its target, however far away the target is.
+/// Far shots fly faster and higher.
+pub const ARROW_FLIGHT_TIME: Duration = Duration::from_millis(900);
+/// Downward acceleration of arrows, in world units per second squared.
+pub const ARROW_GRAVITY: f32 = 20.0;
+pub const ARROW_RADIUS: f32 = 0.15;
+pub const ARROW_HEIGHT: f32 = 0.15;
+const ARROW_COLOR: Color = Color::srgb(0.90, 0.88, 0.80);
+/// Arrows leave the bow this high above the archer's feet.
+const BOW_HEIGHT: f32 = 1.0;
+
+/// An archer on the castle wall.
+#[derive(Component, Debug)]
+pub struct Archer {
+    /// Where on the wall the archer is, as an angle around the castle.
+    pub angle: f32,
+    /// 1 to walk counterclockwise along the wall, -1 to walk clockwise.
+    pub direction: f32,
+}
+
+/// Counts down until an archer can shoot again.
+#[derive(Component, Debug)]
+pub struct Reload(pub Timer);
+
+impl Reload {
+    /// A bow that can shoot right away.
+    fn ready() -> Self {
+        let mut timer = Timer::new(ARCHER_FIRE_INTERVAL, TimerMode::Once);
+        timer.tick(ARCHER_FIRE_INTERVAL);
+        Self(timer)
+    }
+}
+
+/// Marks an arrow in flight.
+#[derive(Component, Debug, Default)]
+pub struct Arrow;
+
+/// Where on the wall an archer at `angle` stands.
+pub fn wall_position(angle: f32) -> Vec3 {
+    Vec3::new(angle.cos(), 0.0, angle.sin()) * WALL_RADIUS + Vec3::Y * CASTLE_HEIGHT
+}
+
+/// Everything an archer needs, standing on the wall at `angle`, walking in `direction`
+/// (1 or -1).
+pub fn archer(angle: f32, direction: f32) -> impl Bundle {
+    (
+        Name::new("Archer"),
+        Archer { angle, direction },
+        Reload::ready(),
+        RunScoped,
+        Transform::from_translation(wall_position(angle)),
+        UnitAppearance {
+            color: ARCHER_COLOR,
+            size: Vec2::new(ARCHER_RADIUS * 2.0, ARCHER_HEIGHT),
+            shadow_radius: ARCHER_RADIUS,
+        },
+    )
+}
+
+/// An archer at a random spot on the wall, walking in a random direction.
+pub fn random_archer(rng: &mut GameRng) -> impl Bundle + use<> {
+    let angle = rng.random_range(0.0..std::f32::consts::TAU);
+    let direction = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
+    archer(angle, direction)
+}
+
+fn arrow(position: Vec3, velocity: Vec3) -> impl Bundle {
+    (
+        Name::new("Arrow"),
+        Arrow,
+        Projectile,
+        RunScoped,
+        Transform::from_translation(position),
+        Velocity(velocity),
+        Collider {
+            radius: ARROW_RADIUS,
+            height: ARROW_HEIGHT,
+        },
+        Side::Player,
+        Damage(ARROW_DAMAGE),
+        KnockbackPower(ARROW_KNOCKBACK),
+        UnitAppearance {
+            color: ARROW_COLOR,
+            size: Vec2::new(0.15, 0.5),
+            shadow_radius: 0.12,
+        },
+    )
+}
+
+/// The velocity that takes an arrow from `from` to `to` in [`ARROW_FLIGHT_TIME`],
+/// falling under [`ARROW_GRAVITY`] on the way.
+pub fn launch_velocity(from: Vec3, to: Vec3) -> Vec3 {
+    let time = ARROW_FLIGHT_TIME.as_secs_f32();
+    let horizontal = (to - from).with_y(0.0) / time;
+    let vertical = (to.y - from.y + 0.5 * ARROW_GRAVITY * time * time) / time;
+    horizontal.with_y(vertical)
+}
+
+pub struct ArchersPlugin;
+
+impl Plugin for ArchersPlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.add_systems(
+            Update,
+            (
+                (patrol, shoot).chain().in_set(GameSystems::Spawn),
+                // Gravity is applied in two halves around the movement step, so that arrows
+                // follow their arc exactly, whatever the frame rate.
+                apply_half_gravity.in_set(GameSystems::Steer),
+                apply_half_gravity
+                    .after(GameSystems::Move)
+                    .before(GameSystems::DetectCollisions),
+                remove_grounded_arrows.after(GameSystems::ResolveCollisions),
+            ),
+        );
+    }
+}
+
+fn patrol(time: Res<Time>, mut archers: Query<(&mut Archer, &mut Transform)>) {
+    let turn = ARCHER_PATROL_SPEED / WALL_RADIUS * time.delta_secs();
+    for (mut archer, mut transform) in &mut archers {
+        archer.angle += archer.direction * turn;
+        transform.translation = wall_position(archer.angle);
+    }
+}
+
+fn shoot(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut archers: Query<(&Transform, &mut Reload), With<Archer>>,
+    monsters: Query<(&Transform, Option<&Velocity>), With<Monster>>,
+) {
+    for (transform, mut reload) in &mut archers {
+        if !reload.0.tick(time.delta()).is_finished() {
+            continue;
+        }
+        let archer = transform.translation;
+        let target = monsters
+            .iter()
+            .map(|(monster, velocity)| (monster.translation, velocity.map_or(Vec3::ZERO, |v| v.0)))
+            .filter(|(monster, _)| {
+                (monster - archer).with_y(0.0).length_squared() < ARCHER_RANGE * ARCHER_RANGE
+            })
+            .min_by(|(a, _), (b, _)| {
+                a.distance_squared(archer)
+                    .total_cmp(&b.distance_squared(archer))
+            });
+        let Some((position, velocity)) = target else {
+            continue;
+        };
+
+        // Aim at the middle of the monster, where it will be when the arrow arrives.
+        let aim = position
+            + velocity.with_y(0.0) * ARROW_FLIGHT_TIME.as_secs_f32()
+            + Vec3::Y * MONSTER_HEIGHT / 2.0;
+        let start = archer + Vec3::Y * BOW_HEIGHT;
+        commands.spawn(arrow(start, launch_velocity(start, aim)));
+        reload.0.reset();
+    }
+}
+
+fn apply_half_gravity(time: Res<Time>, mut arrows: Query<&mut Velocity, With<Arrow>>) {
+    let change = ARROW_GRAVITY * time.delta_secs() / 2.0;
+    for mut velocity in &mut arrows {
+        velocity.y -= change;
+    }
+}
+
+fn remove_grounded_arrows(
+    mut commands: Commands,
+    arrows: Query<(Entity, &Transform), With<Arrow>>,
+) {
+    for (arrow, transform) in &arrows {
+        if transform.translation.y <= 0.0 {
+            commands.entity(arrow).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        collision::CollisionPlugin,
+        combat::{CombatPlugin, Health},
+        knights::knight,
+        monsters::{MONSTER_HEALTH, monster},
+        movement::{Knockback, MovementPlugin},
+    };
+    use bevy::time::TimeUpdateStrategy;
+
+    const FRAME: Duration = Duration::from_millis(20);
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(5))
+            .add_plugins((MinimalPlugins, ArchersPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        app
+    }
+
+    fn arrows(app: &mut App) -> Vec<Vec3> {
+        app.world_mut()
+            .query_filtered::<&Transform, With<Arrow>>()
+            .iter(app.world())
+            .map(|transform| transform.translation)
+            .collect()
+    }
+
+    fn run_for(app: &mut App, duration: Duration) {
+        for _ in 0..duration.div_duration_f32(FRAME).ceil() as u32 {
+            app.update();
+        }
+    }
+
+    /// A monster that stands still, because the monsters' own steering isn't loaded.
+    fn spawn_monster(app: &mut App, position: Vec3) -> Entity {
+        app.world_mut().spawn(monster(position)).id()
+    }
+
+    #[test]
+    fn archers_walk_along_the_top_of_the_wall() {
+        let mut app = app();
+        let archer = app.world_mut().spawn(archer(0.0, 1.0)).id();
+
+        run_for(&mut app, Duration::from_secs(2));
+
+        let position = app.world().get::<Transform>(archer).unwrap().translation;
+        assert!((position.with_y(0.0).length() - WALL_RADIUS).abs() < 1e-4);
+        assert_eq!(position.y, CASTLE_HEIGHT);
+        assert!(position.z > 0.5, "walked counterclockwise: {position}");
+    }
+
+    #[test]
+    fn archers_dont_shoot_without_a_monster_in_range() {
+        let mut app = app();
+        app.world_mut().spawn(archer(0.0, 1.0));
+        spawn_monster(&mut app, Vec3::new(30.0, 0.0, 0.0));
+
+        run_for(&mut app, Duration::from_secs(3));
+
+        assert!(arrows(&mut app).is_empty());
+    }
+
+    #[test]
+    fn archers_shoot_at_their_fire_rate() {
+        let mut app = app();
+        app.world_mut().spawn(archer(0.0, 1.0));
+        spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
+
+        app.update();
+        assert_eq!(arrows(&mut app).len(), 1, "a ready bow shoots right away");
+
+        // Without movement, arrows hang in the air, so every arrow shot is still there.
+        run_for(&mut app, ARCHER_FIRE_INTERVAL - FRAME * 3);
+        assert_eq!(
+            arrows(&mut app).len(),
+            1,
+            "no second shot before the interval"
+        );
+
+        run_for(&mut app, FRAME * 4);
+        assert_eq!(arrows(&mut app).len(), 2, "second shot after the interval");
+    }
+
+    #[test]
+    fn arrows_land_on_a_standing_monster() {
+        let mut app = app();
+        app.add_plugins(MovementPlugin);
+        app.world_mut().spawn(archer(0.0, 0.0));
+        let target = Vec3::new(12.0, 0.0, 3.0);
+        spawn_monster(&mut app, target);
+
+        let mut lowest_over_target = None;
+        for _ in 0..60 {
+            app.update();
+            for position in arrows(&mut app) {
+                if position.with_y(0.0).distance(target) < 0.5 {
+                    lowest_over_target = Some(position.y);
+                }
+            }
+        }
+
+        let height = lowest_over_target.expect("an arrow passed over the target");
+        assert!(
+            height < MONSTER_HEIGHT,
+            "comes down low enough to hit: {height}"
+        );
+    }
+
+    #[test]
+    fn arrows_hit_a_moving_monster() {
+        let mut app = app();
+        app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
+        app.world_mut().spawn(archer(0.0, 0.0));
+        let monster = spawn_monster(&mut app, Vec3::new(10.0, 0.0, -4.0));
+        app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
+
+        run_for(&mut app, ARROW_FLIGHT_TIME + Duration::from_millis(200));
+
+        let health = app.world().get::<Health>(monster).unwrap().0;
+        assert_eq!(health, MONSTER_HEALTH - ARROW_DAMAGE);
+    }
+
+    #[test]
+    fn an_arrow_damages_and_pushes_a_monster_and_is_used_up() {
+        let mut app = app();
+        app.add_plugins((CollisionPlugin, CombatPlugin));
+        let monster = spawn_monster(&mut app, Vec3::new(5.0, 0.0, 0.0));
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(10.0, -5.0, 0.0)))
+            .id();
+
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Health>(monster).unwrap().0,
+            MONSTER_HEALTH - ARROW_DAMAGE
+        );
+        let push = app.world().get::<Knockback>(monster).unwrap().0;
+        assert!(
+            push.x > 0.0 && push.z == 0.0,
+            "pushed along the flight: {push}"
+        );
+        assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    #[test]
+    fn arrows_fly_through_player_units() {
+        let mut app = app();
+        app.add_plugins((CollisionPlugin, CombatPlugin));
+        let knight = app.world_mut().spawn(knight(Vec3::new(5.0, 0.0, 0.0))).id();
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(10.0, 0.0, 0.0)))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(arrow).is_ok());
+        assert_eq!(app.world().get::<Knockback>(knight).unwrap().0, Vec3::ZERO);
+    }
+
+    #[test]
+    fn an_arrow_high_above_a_monster_passes_over_it() {
+        let mut app = app();
+        app.add_plugins((CollisionPlugin, CombatPlugin));
+        let monster = spawn_monster(&mut app, Vec3::new(5.0, 0.0, 0.0));
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(Vec3::new(5.0, 3.0, 0.0), Vec3::new(10.0, 0.0, 0.0)))
+            .id();
+
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Health>(monster).unwrap().0,
+            MONSTER_HEALTH
+        );
+        assert!(app.world().get_entity(arrow).is_ok());
+    }
+
+    #[test]
+    fn arrows_that_reach_the_ground_disappear() {
+        let mut app = app();
+        app.add_plugins(MovementPlugin);
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(1.0, -5.0, 0.0)))
+            .id();
+
+        run_for(&mut app, Duration::from_millis(300));
+
+        assert!(app.world().get_entity(arrow).is_err());
+    }
+}

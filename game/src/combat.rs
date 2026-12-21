@@ -7,8 +7,11 @@ use std::{collections::HashSet, time::Duration};
 use bevy::prelude::*;
 
 use crate::{
-    GameSystems, billboard::HitFlash, collision::Collision, configure_game_systems,
-    movement::Knockback,
+    GameSystems,
+    billboard::HitFlash,
+    collision::Collision,
+    configure_game_systems,
+    movement::{Knockback, Velocity},
 };
 
 /// Hit points of a monster. It dies when they reach zero. Player units have no health.
@@ -39,6 +42,12 @@ impl Recovering {
     }
 }
 
+/// A player-side attack that's used up when it hits, such as an arrow. It hits one monster,
+/// pushes it in the direction it flies, and disappears. It needs a [`Damage`] and a
+/// [`KnockbackPower`] like any attacker.
+#[derive(Component, Debug, Default)]
+pub struct Projectile;
+
 /// A monster died. Its position is where it dropped its loot.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct MonsterKilled {
@@ -62,28 +71,30 @@ impl Plugin for CombatPlugin {
 fn resolve_collisions(
     mut commands: Commands,
     mut collisions: MessageReader<Collision>,
-    mut players: Query<
+    mut attackers: Query<
         (
             &Transform,
             &KnockbackPower,
             &Damage,
-            &RecoveryTime,
-            &mut Knockback,
+            Option<&RecoveryTime>,
+            Option<&mut Knockback>,
+            Option<&Velocity>,
+            Has<Projectile>,
         ),
         Without<Health>,
     >,
     mut monsters: Query<(&Transform, &KnockbackPower, &mut Health, &mut Knockback)>,
     mut killed: MessageWriter<MonsterKilled>,
 ) {
-    // A unit that deals damage goes into recovery, so it hits only one monster per frame,
-    // even if it touches several.
+    // A unit that deals damage goes into recovery, and a projectile is used up, so each
+    // attacker hits only one monster per frame, even if it touches several.
     let mut attacked = HashSet::new();
     for collision in collisions.read() {
         if attacked.contains(&collision.player) {
             continue;
         }
-        let Ok((player_transform, player_power, damage, recovery, mut player_knockback)) =
-            players.get_mut(collision.player)
+        let Ok((transform, power, damage, recovery, knockback, velocity, is_projectile)) =
+            attackers.get_mut(collision.player)
         else {
             continue;
         };
@@ -93,23 +104,35 @@ fn resolve_collisions(
             continue;
         };
         if health.0 <= 0.0 {
-            // Already killed by another unit this frame.
+            // Already killed by another attacker this frame.
             continue;
         }
 
-        // Push both apart along the ground. If they stand exactly on top of each other,
-        // any direction will do.
-        let direction = (monster_transform.translation - player_transform.translation)
+        // Units push each other apart along the ground. If they stand exactly on top of each
+        // other, any direction will do. Projectiles push in the direction they fly.
+        let apart = (monster_transform.translation - transform.translation)
             .with_y(0.0)
             .normalize_or(Vec3::X);
-        monster_knockback.push(direction, player_power.0);
-        player_knockback.push(-direction, monster_power.0);
+        let direction = match (is_projectile, velocity) {
+            (true, Some(velocity)) => velocity.0.with_y(0.0).normalize_or(apart),
+            _ => apart,
+        };
+        monster_knockback.push(direction, power.0);
+        if let Some(mut knockback) = knockback
+            && !is_projectile
+        {
+            knockback.push(-direction, monster_power.0);
+        }
 
         attacked.insert(collision.player);
         health.0 -= damage.0;
-        commands
-            .entity(collision.player)
-            .insert(Recovering::for_duration(recovery.0));
+        if is_projectile {
+            commands.entity(collision.player).despawn();
+        } else if let Some(recovery) = recovery {
+            commands
+                .entity(collision.player)
+                .insert(Recovering::for_duration(recovery.0));
+        }
         if health.0 <= 0.0 {
             commands.entity(collision.monster).despawn();
             killed.write(MonsterKilled {
