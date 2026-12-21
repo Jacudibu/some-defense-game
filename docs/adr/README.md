@@ -16,7 +16,6 @@ Dates and authorship come from Git history, so ADRs don't repeat them.
 | # | Title |
 |---|---|
 | [0001](0001-record-decisions.md) | Record decisions as ADRs and design as GDDs |
-| [0002](0002-circle-overlap-collisions.md) | Detect collisions with simple circle overlaps |
+| [0002](0002-cylinder-collisions.md) | Detect collisions with simple upright cylinders |
 | [0003](0003-tasks-in-repository.md) | Track tasks as Markdown files in the repository |
 | [0004](0004-game-on-the-xz-plane.md) | The game takes place on the XZ plane |
-| [0005](0005-collision-height.md) | Colliders have a height |

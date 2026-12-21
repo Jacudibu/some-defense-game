@@ -4,7 +4,7 @@
 The combat core: detect collisions between opposite sides, push both units apart, deal damage, and show it.
 
 ## Context
-[Combat](../../gdd/combat.md), [ADR 0002](../../adr/0002-circle-overlap-collisions.md), [ADR 0005](../../adr/0005-collision-height.md).
+[Combat](../../gdd/combat.md), [ADR 0002](../../adr/0002-cylinder-collisions.md).
 
 ## Scope
 ### Collision

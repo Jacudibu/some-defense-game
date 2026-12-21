@@ -4,7 +4,7 @@
 Archers patrol the castle walls and shoot at approaching monsters.
 
 ## Context
-[Vision: Units](../../gdd/vision.md#units-first-sketch), [Combat](../../gdd/combat.md), [ADR 0005](../../adr/0005-collision-height.md).
+[Vision: Units](../../gdd/vision.md#units-first-sketch), [Combat](../../gdd/combat.md).
 
 ## Scope
 ### Archers

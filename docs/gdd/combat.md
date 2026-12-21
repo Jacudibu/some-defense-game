@@ -1,7 +1,7 @@
 # Combat
 
 - **Status:** Draft
-- **Related:** [Vision](vision.md), [Economy](economy.md), [ADR 0002](../adr/0002-circle-overlap-collisions.md)
+- **Related:** [Vision](vision.md), [Economy](economy.md), [ADR 0002](../adr/0002-cylinder-collisions.md)
 
 ## Summary
 

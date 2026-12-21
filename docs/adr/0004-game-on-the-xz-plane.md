@@ -23,5 +23,5 @@ Units on the ground keep Y at 0. Projectiles and flying units may use Y for thei
 - Distances and directions between units on the ground can be computed straight from their translations.
 - Code that creates directions for ground units, such as from an angle, has to keep Y at 0 itself.
 - Projectiles, flying units and knockback arcs can use Y without any change to how positions are stored.
-- Arrows fly in an arc, so collisions have to take height into account. ADR 0005 covers that.
+- Arrows fly in an arc, so collisions take height into account (see ADR 0002).
 - Shadows always stay on the ground, so they show where a unit above the ground actually is.
