@@ -134,7 +134,7 @@ mod tests {
 
         assert_eq!(transforms.len(), 1);
         let translation = transforms[0].translation;
-        assert_eq!(translation.xz(), Vec2::ZERO);
+        assert_eq!(translation.with_y(0.0), Vec3::ZERO);
         // The bottom of the cylinder touches the ground.
         assert_eq!(translation.y - CASTLE_HEIGHT / 2.0, 0.0);
     }

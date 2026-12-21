@@ -1,15 +1,14 @@
 //! Movement on the ground plane.
 //!
-//! A unit's [`Transform`] is its position in the world. Its X and Z describe where it stands on
-//! the ground, and its Y stays at 0. Rendering lives on child entities (see [`crate::billboard`]),
-//! so gameplay code only ever touches the unit entity itself.
+//! The game takes place on the XZ plane (see ADR 0004). A unit's [`Transform`] is its position
+//! in the world, and its Y stays at 0. Rendering lives on child entities
+//! (see [`crate::billboard`]), so gameplay code only ever touches the unit entity itself.
 
 use bevy::prelude::*;
 
-/// Speed and direction on the ground plane, in world units per second.
-/// `x` maps to the world's X axis and `y` maps to the world's Z axis.
+/// Speed and direction in world units per second. Units move on the ground, so `y` is 0.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Deref, DerefMut)]
-pub struct Velocity(pub Vec2);
+pub struct Velocity(pub Vec3);
 
 pub struct MovementPlugin;
 
@@ -22,8 +21,7 @@ impl Plugin for MovementPlugin {
 fn apply_velocity(time: Res<Time>, mut units: Query<(&mut Transform, &Velocity)>) {
     let delta = time.delta_secs();
     for (mut transform, velocity) in &mut units {
-        transform.translation.x += velocity.x * delta;
-        transform.translation.z += velocity.y * delta;
+        transform.translation += velocity.0 * delta;
     }
 }
 
@@ -44,7 +42,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Transform::from_xyz(1.0, 0.0, 2.0),
-                Velocity(Vec2::new(3.0, -4.0)),
+                Velocity(Vec3::new(3.0, 0.0, -4.0)),
             ))
             .id();
 

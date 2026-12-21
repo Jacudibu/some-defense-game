@@ -25,25 +25,24 @@ fn spawn_units(mut commands: Commands) {
     for i in 0..24 {
         let angle = i as f32 / 24.0 * std::f32::consts::TAU;
         let distance = 8.0 + (i % 3) as f32 * 3.0;
-        let position = Vec2::from_angle(angle) * distance;
+        let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let heading = Vec3::new((angle + 1.0).cos(), 0.0, (angle + 1.0).sin());
         let height = 1.2 + (i % 4) as f32 * 0.3;
         commands.spawn((
-            Transform::from_xyz(position.x, 0.0, position.y),
+            Transform::from_translation(direction * distance),
             UnitAppearance {
                 color: colors[i % colors.len()],
                 size: Vec2::new(height * 0.7, height),
                 shadow_radius: height * 0.35,
             },
-            Velocity(Vec2::from_angle(angle + 1.0) * 2.0),
+            Velocity(heading * 2.0),
         ));
     }
 }
 
 fn turn_around_at_edges(mut units: Query<(&Transform, &mut Velocity)>) {
     for (transform, mut velocity) in &mut units {
-        if transform.translation.xz().length() > 16.0
-            && transform.translation.xz().dot(velocity.0) > 0.0
-        {
+        if transform.translation.length() > 16.0 && transform.translation.dot(velocity.0) > 0.0 {
             velocity.0 = -velocity.0;
         }
     }
