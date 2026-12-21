@@ -17,6 +17,7 @@ pub mod movement;
 pub mod player;
 pub mod random;
 pub mod scene;
+pub mod shop;
 pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.
@@ -39,6 +40,7 @@ impl Plugin for GamePlugin {
             gold::GoldPlugin,
             knights::KnightsPlugin,
             archers::ArchersPlugin,
+            shop::ShopPlugin,
         ));
     }
 }
