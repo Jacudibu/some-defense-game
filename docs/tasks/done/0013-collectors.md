@@ -10,6 +10,7 @@ A third unit type that gathers coins on its own, so collecting gold slowly becom
 ### Behavior
 - [x] Collectors run to the nearest coin that no other collector is already heading for
 - [x] They pick up coins until their inventory is full (5 coins), then return to the castle
+- [x] They also pick up coins they walk over on the way
 - [x] They also return when no coins are left and they carry at least one
 - [x] The carried gold is added when they reach the castle, not when they pick coins up
 - [x] With nothing to do, they wait at the castle

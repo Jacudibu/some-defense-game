@@ -2,7 +2,8 @@
 //! to the castle. Their gold only counts once they arrive there.
 //!
 //! Each collector heads for the nearest coin that no other collector is heading for, and
-//! keeps collecting until it's full or no coins are left. Then it walks back to the castle
+//! keeps collecting until it's full or no coins are left. Coins it walks over on the way
+//! are picked up too. Then it walks back to the castle
 //! wall and unloads. With nothing to do, it waits at the wall.
 //!
 //! Collectors are on [`Side::Neutral`], so monsters pass through them, but the castle still
@@ -151,25 +152,29 @@ fn steer_collectors(
     }
 }
 
-/// Collectors pick up the coin they're heading for once they reach it.
+/// Collectors pick up every coin they touch, not only the one they're heading for, until
+/// they're full.
 fn collect_coins(
     mut commands: Commands,
     mut collectors: Query<(&Transform, &mut Collector)>,
-    coins: Query<&Transform, With<Coin>>,
+    coins: Query<(Entity, &Transform), With<Coin>>,
 ) {
     let reach = COLLECTOR_RADIUS + COIN_RADIUS;
+    let mut taken = HashSet::new();
     for (transform, mut collector) in &mut collectors {
-        let Some(coin) = collector.target else {
-            continue;
-        };
-        let Ok(coin_transform) = coins.get(coin) else {
-            continue;
-        };
-        let distance = (coin_transform.translation - transform.translation).with_y(0.0);
-        if distance.length_squared() < reach * reach {
+        for (coin, coin_transform) in &coins {
+            if collector.is_full() {
+                break;
+            }
+            let distance = (coin_transform.translation - transform.translation).with_y(0.0);
+            if distance.length_squared() >= reach * reach || !taken.insert(coin) {
+                continue;
+            }
             commands.entity(coin).despawn();
             collector.carrying += 1;
-            collector.target = None;
+            if collector.target == Some(coin) {
+                collector.target = None;
+            }
         }
     }
 }
@@ -304,6 +309,45 @@ mod tests {
         assert!(target(first).is_some());
         assert!(target(second).is_some());
         assert_ne!(target(first), target(second));
+    }
+
+    #[test]
+    fn collectors_pick_up_coins_they_walk_over() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        let far = app.world_mut().spawn(coin(Vec3::new(0.0, 0.0, 14.0))).id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Collector>(collector).unwrap().target,
+            Some(far)
+        );
+
+        // A coin that drops right in the collector's way.
+        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        let on_the_way = app.world_mut().spawn(coin(position + Vec3::Z * 1.5)).id();
+
+        run_until(&mut app, |app| app.world().get_entity(on_the_way).is_err());
+        assert_eq!(carrying(&app, collector), 1);
+        assert_eq!(
+            app.world().get::<Collector>(collector).unwrap().target,
+            Some(far)
+        );
+    }
+
+    #[test]
+    fn collectors_dont_pick_up_coins_once_full() {
+        let mut app = app();
+        let position = Vec3::new(0.0, 0.0, 12.0);
+        let collector = app.world_mut().spawn(collector(position)).id();
+        app.world_mut()
+            .get_mut::<Collector>(collector)
+            .unwrap()
+            .carrying = COLLECTOR_CAPACITY;
+        app.world_mut().spawn(coin(position));
+        app.update();
+
+        assert_eq!(coins_left(&mut app), 1);
+        assert_eq!(carrying(&app, collector), COLLECTOR_CAPACITY);
     }
 
     #[test]

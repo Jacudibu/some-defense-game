@@ -44,7 +44,7 @@ Coins drop where a monster dies and stay there until they're collected. They nev
 There are two ways to collect them:
 
 - **The player character**, moved with WASD. Gold it picks up counts **immediately**.
-- **Collector units**, bought like other units. Each one runs to the nearest coin, keeps collecting until it carries **5 coins**, then brings them back to the castle. Gold they pick up only counts **once they bring it back to the castle**. Collectors don't interact with monsters at all: they can't be hit, knocked back or blocked. The theme still needs to explain why (see [Vision](vision.md#theme)).
+- **Collector units**, bought like other units. Each one runs to the nearest coin, picking up any coins it walks over on the way, and keeps collecting until it carries **5 coins**, then brings them back to the castle. Gold they pick up only counts **once they bring it back to the castle**. Collectors don't interact with monsters at all: they can't be hit, knocked back or blocked. The theme still needs to explain why (see [Vision](vision.md#theme)).
 
 A run starts with only the player character collecting by hand. Buying collectors gradually automates collecting, so the run moves from active to idle and the screen gets busier as it goes on. Collecting by hand stays a little faster, because that gold counts right away.
 
