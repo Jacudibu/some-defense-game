@@ -54,8 +54,8 @@ impl UnitKind {
     /// The price of the first unit of this kind.
     pub fn base_price(self) -> u32 {
         match self {
-            UnitKind::Knight => 5,
-            UnitKind::Archer => 8,
+            UnitKind::Knight => 3,
+            UnitKind::Archer => 5,
             UnitKind::Collector => 6,
         }
     }
@@ -378,7 +378,7 @@ mod tests {
         set_gold(&mut app, 0);
         app.update();
         let (text, disabled) = button_text(&mut app, UnitKind::Knight);
-        assert_eq!(text, "[1] Knight: 5 gold");
+        assert_eq!(text, "[1] Knight: 3 gold");
         assert!(disabled);
 
         set_gold(&mut app, UnitKind::Knight.base_price());
