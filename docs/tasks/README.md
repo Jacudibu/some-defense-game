@@ -41,4 +41,14 @@ Goal: the whole core loop works with placeholder graphics. Monsters attack, the 
 
 ### Milestone 2: Upgrades and automation
 
-Not broken down into tasks yet: collectors, castle upgrades (HP, thorns, unit upgrades, unlocks), and a price formula tuned in play.
+Goal: collectors automate gathering gold, and upgrades give gold a second use besides buying more units.
+
+- 0013 Collectors
+- 0014 Upgrade buttons and knight upgrades
+- 0015 Archer and collector upgrades
+
+More tasks may join as we play.
+
+### Milestone 3: More units
+
+Not broken down into tasks yet: unit types that are unlocked during a run.

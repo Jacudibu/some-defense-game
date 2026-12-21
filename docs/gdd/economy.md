@@ -13,19 +13,25 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type. New units appear at the castle walls (archers) or gates (knights). There is **no unit cap**. The only limit is how much gold the player has.
+Each button buys one more unit of a type: knights, archers and collectors. New units appear at the castle walls (archers) or gates (knights and collectors). There is **no unit cap**. The only limit is how much gold the player has.
 
-### Castle upgrades
+### Upgrades
 
-Everything that isn't a single unit is a castle upgrade:
+Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of a unit type, for every unit of that type, including ones bought later:
+
+| Unit | Upgrades |
+|---|---|
+| Knight | Movement speed, damage |
+| Archer | Fire rate, damage |
+| Collector | Movement speed, inventory size |
+
+Planned for later:
 
 | Upgrade | Effect |
 |---|---|
-| HP | More castle HP |
+| Castle HP | More castle HP |
 | Thorns | Monsters that hit the castle take damage (starting at 1) |
-| Unit upgrades | Improve the stats of a unit type, such as knight knockback or archer fire rate |
-| Unit unlocks | Make a new unit type available to buy, such as collectors |
-| … | More to come |
+| Unit unlocks | Make a new unit type available to buy (milestone 3) |
 
 ### Prices
 
@@ -38,7 +44,7 @@ Coins drop where a monster dies and stay there until they're collected. They nev
 There are two ways to collect them:
 
 - **The player character**, moved with WASD. Gold it picks up counts **immediately**.
-- **Collector units**, unlocked as a castle upgrade. They run back and forth between the castle and the coins, carrying up to **5 coins** per trip. Gold they pick up only counts **once they bring it back to the castle**. Collectors don't interact with monsters at all: they can't be hit, knocked back or blocked. The theme still needs to explain why (see [Vision](vision.md#theme)).
+- **Collector units**, bought like other units. Each one runs to the nearest coin, keeps collecting until it carries **5 coins**, then brings them back to the castle. Gold they pick up only counts **once they bring it back to the castle**. Collectors don't interact with monsters at all: they can't be hit, knocked back or blocked. The theme still needs to explain why (see [Vision](vision.md#theme)).
 
 A run starts with only the player character collecting by hand. Buying collectors gradually automates collecting, so the run moves from active to idle and the screen gets busier as it goes on. Collecting by hand stays a little faster, because that gold counts right away.
 
