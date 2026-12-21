@@ -32,7 +32,8 @@ use crate::{GameSystems, configure_game_systems, scene::MainCamera};
 pub struct UnitAppearance {
     /// The sprite's path in the assets folder, if the unit type has one.
     pub sprite: Option<&'static str>,
-    /// Shown instead of the sprite if there is none, or it can't be loaded.
+    /// Tints the sprite, so white sprites can be colored. Units without a sprite, or whose
+    /// sprite can't be loaded, show this color as a plain quad.
     pub color: Color,
     /// Width and height of the quad, in world units.
     pub size: Vec2,
@@ -211,8 +212,7 @@ fn spawn_visuals(
                         let flash = materials
                             .add(sprite_material(sprite.clone(), SPRITE_FLASH_TINT.into()));
                         assets.sprite_flash_materials.insert(path, flash);
-                        // The sprite shows its own colors, so it isn't tinted.
-                        materials.add(sprite_material(sprite, Color::WHITE))
+                        materials.add(sprite_material(sprite, appearance.color))
                     }
                     None => materials.add(StandardMaterial {
                         base_color: appearance.color,
@@ -548,8 +548,8 @@ mod tests {
         let sprite = material(&app, unit).base_color_texture.clone().unwrap();
         assert_eq!(
             material(&app, unit).base_color,
-            Color::WHITE,
-            "sprites aren't tinted"
+            Color::BLACK,
+            "tinted with the unit's color"
         );
         update_until(&mut app, |app| {
             app.world().resource::<Assets<Image>>().contains(&sprite)

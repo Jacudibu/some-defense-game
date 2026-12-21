@@ -18,7 +18,7 @@ pub const MONSTER_HEALTH: f32 = 3.0;
 pub const MONSTER_KNOCKBACK: f32 = 0.8;
 pub const MONSTER_RADIUS: f32 = 0.45;
 pub const MONSTER_HEIGHT: f32 = 1.2;
-const MONSTER_COLOR: Color = Color::srgb(0.85, 0.25, 0.20);
+const MONSTER_COLOR: Color = Color::srgb(0.35, 0.75, 0.25);
 const MONSTER_SPRITE: &str = "sprites/monster.png";
 
 /// Marks a monster.

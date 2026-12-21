@@ -8,7 +8,8 @@ A side quest between milestones. The sprites are `game/assets/sprites/monster.pn
 
 ## Scope
 ### Sprites
-- [x] Units can have a sprite; units without one keep their colored quad
+- [x] Units can have a sprite, tinted with their color; units without one keep their colored quad
+- [x] Monsters are tinted green and coins gold
 - [x] Sprites load with nearest filtering, so pixel art stays crisp
 - [x] Transparent pixels aren't drawn
 - [x] Hit flashes keep the sprite's shape
@@ -21,4 +22,4 @@ A side quest between milestones. The sprites are `game/assets/sprites/monster.pn
 - Sizing units by the visible part of their sprite. The monster has some empty room above it.
 
 ## Acceptance criteria
-- [x] Tests: sprites load with nearest filtering, flash in their own shape, and fall back to the unit's color when the file is missing.
+- [x] Tests: sprites load with nearest filtering, are tinted with the unit's color, flash in their own shape, and fall back to the unit's color when the file is missing.
