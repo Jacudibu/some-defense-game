@@ -23,7 +23,7 @@ use crate::{
     movement::Velocity,
 };
 
-pub const COLLECTOR_SPEED: f32 = 3.5;
+pub const COLLECTOR_SPEED: f32 = 4.0;
 pub const COLLECTOR_RADIUS: f32 = 0.35;
 pub const COLLECTOR_HEIGHT: f32 = 1.0;
 /// How many coins a collector carries before it returns to the castle.
