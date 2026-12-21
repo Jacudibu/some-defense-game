@@ -2,7 +2,7 @@
 //! the monster takes damage, both are knocked away from each other, the monster flashes,
 //! and the player unit needs a moment to recover.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use bevy::prelude::*;
 
@@ -75,7 +75,13 @@ fn resolve_collisions(
     mut monsters: Query<(&Transform, &KnockbackPower, &mut Health, &mut Knockback)>,
     mut killed: MessageWriter<MonsterKilled>,
 ) {
+    // A unit that deals damage goes into recovery, so it hits only one monster per frame,
+    // even if it touches several.
+    let mut attacked = HashSet::new();
     for collision in collisions.read() {
+        if attacked.contains(&collision.player) {
+            continue;
+        }
         let Ok((player_transform, player_power, damage, recovery, mut player_knockback)) =
             players.get_mut(collision.player)
         else {
@@ -99,6 +105,7 @@ fn resolve_collisions(
         monster_knockback.push(direction, player_power.0);
         player_knockback.push(-direction, monster_power.0);
 
+        attacked.insert(collision.player);
         health.0 -= damage.0;
         commands
             .entity(collision.player)
@@ -255,6 +262,22 @@ mod tests {
                 position: Vec3::new(0.5, 0.0, 0.0)
             }]
         );
+    }
+
+    #[test]
+    fn a_knight_touching_two_monsters_hits_only_one() {
+        let mut app = app();
+        spawn_knight(&mut app, 0.0);
+        let first = spawn_monster(&mut app, 0.5, 5.0);
+        let second = spawn_monster(&mut app, -0.5, 5.0);
+
+        app.update();
+
+        let damaged = [first, second]
+            .into_iter()
+            .filter(|&monster| app.world().get::<Health>(monster) != Some(&Health(5.0)))
+            .count();
+        assert_eq!(damaged, 1);
     }
 
     #[test]

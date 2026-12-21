@@ -3,13 +3,12 @@
 use bevy::prelude::*;
 
 use crate::{
-    GameSystems,
+    GameSystems, RunScoped,
     billboard::UnitAppearance,
     collision::{Collider, Side},
     combat::{Health, KnockbackPower},
     configure_game_systems,
     movement::Velocity,
-    scene::CASTLE_RADIUS,
 };
 
 /// Walking speed, in world units per second.
@@ -30,6 +29,7 @@ pub fn monster(position: Vec3) -> impl Bundle {
     (
         Name::new("Monster"),
         Monster,
+        RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
             color: MONSTER_COLOR,
@@ -56,17 +56,11 @@ impl Plugin for MonstersPlugin {
     }
 }
 
-/// Points every monster at the castle. Monsters that reach the castle wall stop there.
-/// Hitting the castle comes with task 0005.
-fn walk_to_castle(mut monsters: Query<(&Transform, &Collider, &mut Velocity), With<Monster>>) {
-    for (transform, collider, mut velocity) in &mut monsters {
-        let to_castle = -transform.translation.with_y(0.0);
-        let distance = to_castle.length();
-        velocity.0 = if distance <= CASTLE_RADIUS + collider.radius {
-            Vec3::ZERO
-        } else {
-            to_castle / distance * MONSTER_SPEED
-        };
+/// Points every monster at the castle in the center. Running into it is handled by
+/// [`crate::castle`].
+fn walk_to_castle(mut monsters: Query<(&Transform, &mut Velocity), With<Monster>>) {
+    for (transform, mut velocity) in &mut monsters {
+        velocity.0 = -transform.translation.with_y(0.0).normalize_or_zero() * MONSTER_SPEED;
     }
 }
 
@@ -101,27 +95,5 @@ mod tests {
         // It walked in a straight line toward the center.
         assert!(position.normalize().abs_diff_eq(start.normalize(), 1e-4));
         assert_eq!(position.y, 0.0);
-    }
-
-    #[test]
-    fn monsters_stop_at_the_castle_wall() {
-        let mut app = app();
-        let monster = app
-            .world_mut()
-            .spawn(monster(Vec3::new(CASTLE_RADIUS + 2.0, 0.0, 0.0)))
-            .id();
-
-        for _ in 0..100 {
-            app.update();
-        }
-
-        let distance = app
-            .world()
-            .get::<Transform>(monster)
-            .unwrap()
-            .translation
-            .length();
-        assert!(distance >= CASTLE_RADIUS + MONSTER_RADIUS - MONSTER_SPEED * 0.1);
-        assert!(distance <= CASTLE_RADIUS + MONSTER_RADIUS);
     }
 }

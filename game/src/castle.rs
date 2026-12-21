@@ -1,0 +1,437 @@
+//! The castle in the center of the plain (see `docs/gdd/combat.md`).
+//!
+//! The castle is immovable and has health. A monster that runs into it damages it, bounces
+//! off a fair distance and is stunned for a moment. The castle flashes and shakes when hit,
+//! and the run ends when its health reaches zero.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+
+use crate::{
+    GameState, GameSystems,
+    collision::{Collider, Collision, Side},
+    combat::Recovering,
+    configure_game_systems,
+    movement::Knockback,
+};
+
+/// Radius of the castle cylinder. This is also its collision radius (see ADR 0002).
+pub const CASTLE_RADIUS: f32 = 4.0;
+/// Height of the castle cylinder.
+pub const CASTLE_HEIGHT: f32 = 3.0;
+pub const CASTLE_MAX_HEALTH: f32 = 20.0;
+/// Damage a monster deals to the castle when it runs into it.
+pub const MONSTER_CASTLE_DAMAGE: f32 = 1.0;
+/// How far the castle pushes a monster that runs into it, in world units.
+pub const CASTLE_KNOCKBACK: f32 = 4.0;
+/// How long a monster is stunned after bouncing off the castle. While stunned, it doesn't
+/// walk or collide, so it can't hit the castle twice in one bounce.
+pub const MONSTER_BOUNCE_RECOVERY: Duration = Duration::from_millis(400);
+
+/// How long the castle shakes after a hit.
+const HIT_DURATION: Duration = Duration::from_millis(300);
+/// How long the castle flashes white after a hit, within [`HIT_DURATION`].
+const FLASH_DURATION: Duration = Duration::from_millis(100);
+/// How far the castle moves while shaking, in world units, at the start of the shake.
+const SHAKE_AMPLITUDE: f32 = 0.15;
+/// How fast the castle shakes, in radians per second.
+const SHAKE_SPEED: f32 = 60.0;
+
+const CASTLE_COLOR: Color = Color::srgb(0.55, 0.52, 0.50);
+const HEALTH_BAR_WIDTH: f32 = 300.0;
+const HEALTH_BAR_HEIGHT: f32 = 14.0;
+
+/// Marks the castle. It stands at the origin, and its model is a child entity, so that the
+/// model can shake without moving the castle itself.
+#[derive(Component, Debug, Default)]
+#[require(Transform, Visibility)]
+pub struct Castle;
+
+/// The castle's visible cylinder.
+#[derive(Component)]
+pub struct CastleModel;
+
+/// The castle's health. The run ends when it reaches zero.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct CastleHealth {
+    pub current: f32,
+    pub max: f32,
+}
+
+/// The castle was just hit and is flashing and shaking.
+#[derive(Component, Debug, Clone)]
+pub struct CastleHit(Timer);
+
+impl Default for CastleHit {
+    fn default() -> Self {
+        Self(Timer::new(HIT_DURATION, TimerMode::Once))
+    }
+}
+
+/// The inner, colored part of the castle's health bar.
+#[derive(Component)]
+pub struct HealthBarFill;
+
+#[derive(Resource)]
+struct CastleMaterials {
+    normal: Handle<StandardMaterial>,
+    flash: Handle<StandardMaterial>,
+}
+
+pub struct CastlePlugin;
+
+impl Plugin for CastlePlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.add_systems(Startup, (spawn_castle, spawn_health_bar))
+            .add_systems(OnEnter(GameState::Playing), repair_castle)
+            .add_systems(
+                Update,
+                (
+                    resolve_castle_hits.in_set(GameSystems::ResolveCollisions),
+                    // Outside of the game's system sets, so that the last hit's flash and
+                    // shake still finish on the game over screen.
+                    show_castle_hits.after(GameSystems::ResolveCollisions),
+                    update_health_bar,
+                ),
+            );
+    }
+}
+
+fn spawn_castle(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let castle_materials = CastleMaterials {
+        normal: materials.add(CASTLE_COLOR),
+        flash: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            ..default()
+        }),
+    };
+    commands
+        .spawn((
+            Name::new("Castle"),
+            Castle,
+            Collider {
+                radius: CASTLE_RADIUS,
+                height: CASTLE_HEIGHT,
+            },
+            Side::Player,
+            CastleHealth {
+                current: CASTLE_MAX_HEALTH,
+                max: CASTLE_MAX_HEALTH,
+            },
+        ))
+        .with_child((
+            Name::new("Castle model"),
+            CastleModel,
+            Mesh3d(meshes.add(Cylinder::new(CASTLE_RADIUS, CASTLE_HEIGHT))),
+            MeshMaterial3d(castle_materials.normal.clone()),
+            model_transform(Vec3::ZERO),
+        ));
+    commands.insert_resource(castle_materials);
+}
+
+/// Where the castle model sits, moved by `offset` while shaking. A cylinder mesh is centered
+/// on its origin, so it's lifted to stand on the ground.
+fn model_transform(offset: Vec3) -> Transform {
+    Transform::from_translation(Vec3::Y * CASTLE_HEIGHT / 2.0 + offset)
+}
+
+/// Restores the castle to full health at the start of every run.
+fn repair_castle(mut commands: Commands, mut castles: Query<(Entity, &mut CastleHealth)>) {
+    for (castle, mut health) in &mut castles {
+        health.current = health.max;
+        commands.entity(castle).remove::<CastleHit>();
+    }
+}
+
+fn resolve_castle_hits(
+    mut commands: Commands,
+    mut collisions: MessageReader<Collision>,
+    mut castles: Query<(&Transform, &mut CastleHealth), With<Castle>>,
+    mut monsters: Query<(&Transform, &mut Knockback), Without<Castle>>,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
+    for collision in collisions.read() {
+        let Ok((castle_transform, mut health)) = castles.get_mut(collision.player) else {
+            continue;
+        };
+        let Ok((monster_transform, mut knockback)) = monsters.get_mut(collision.monster) else {
+            continue;
+        };
+
+        let direction = (monster_transform.translation - castle_transform.translation)
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        knockback.push(direction, CASTLE_KNOCKBACK);
+        commands
+            .entity(collision.monster)
+            .insert(Recovering::for_duration(MONSTER_BOUNCE_RECOVERY));
+
+        health.current = (health.current - MONSTER_CASTLE_DAMAGE).max(0.0);
+        commands
+            .entity(collision.player)
+            .insert(CastleHit::default());
+        if health.current <= 0.0 {
+            next_state.set(GameState::GameOver);
+        }
+    }
+}
+
+/// Flashes and shakes the castle model while the castle is hit.
+fn show_castle_hits(
+    mut commands: Commands,
+    time: Res<Time>,
+    materials: Res<CastleMaterials>,
+    mut castles: Query<(Entity, &mut CastleHit, &Children), With<Castle>>,
+    mut models: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>), With<CastleModel>>,
+) {
+    for (castle, mut hit, children) in &mut castles {
+        hit.0.tick(time.delta());
+        let finished = hit.0.is_finished();
+        let flashing = !finished && hit.0.elapsed() < FLASH_DURATION;
+        let offset = if finished {
+            Vec3::ZERO
+        } else {
+            let amplitude = SHAKE_AMPLITUDE * (1.0 - hit.0.fraction());
+            let phase = hit.0.elapsed_secs() * SHAKE_SPEED;
+            Vec3::new(phase.sin(), 0.0, (phase * 1.3).sin()) * amplitude
+        };
+
+        for child in children.iter() {
+            if let Ok((mut transform, mut material)) = models.get_mut(child) {
+                *transform = model_transform(offset);
+                material.0 = if flashing {
+                    materials.flash.clone()
+                } else {
+                    materials.normal.clone()
+                };
+            }
+        }
+        if finished {
+            commands.entity(castle).remove::<CastleHit>();
+        }
+    }
+}
+
+fn spawn_health_bar(mut commands: Commands) {
+    commands
+        .spawn((
+            Name::new("Castle health bar"),
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(12.0),
+                left: Val::Percent(50.0),
+                margin: UiRect::left(Val::Px(-HEALTH_BAR_WIDTH / 2.0)),
+                width: Val::Px(HEALTH_BAR_WIDTH),
+                height: Val::Px(HEALTH_BAR_HEIGHT),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+        ))
+        .with_child((
+            HealthBarFill,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.80, 0.15, 0.15)),
+        ));
+}
+
+fn update_health_bar(
+    castles: Query<&CastleHealth, Changed<CastleHealth>>,
+    mut fills: Query<&mut Node, With<HealthBarFill>>,
+) {
+    let Ok(health) = castles.single() else {
+        return;
+    };
+    for mut node in &mut fills {
+        node.width = Val::Percent(health.current / health.max * 100.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        collision::CollisionPlugin,
+        combat::CombatPlugin,
+        monsters::{MonstersPlugin, monster},
+        movement::MovementPlugin,
+    };
+    use bevy::time::TimeUpdateStrategy;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                20,
+            )))
+            .add_plugins((
+                MovementPlugin,
+                CollisionPlugin,
+                CombatPlugin,
+                MonstersPlugin,
+                CastlePlugin,
+            ));
+        app.update();
+        app
+    }
+
+    fn castle(app: &mut App) -> Entity {
+        app.world_mut()
+            .query_filtered::<Entity, With<Castle>>()
+            .single(app.world())
+            .unwrap()
+    }
+
+    fn health(app: &mut App) -> f32 {
+        let castle = castle(app);
+        app.world().get::<CastleHealth>(castle).unwrap().current
+    }
+
+    /// Spawns a monster touching the castle wall.
+    fn spawn_monster_at_wall(app: &mut App) -> Entity {
+        app.world_mut()
+            .spawn(monster(Vec3::new(CASTLE_RADIUS + 0.3, 0.0, 0.0)))
+            .id()
+    }
+
+    #[test]
+    fn spawns_one_castle_standing_on_the_ground_at_the_center() {
+        let mut app = app();
+        let castle = castle(&mut app);
+
+        let transform = app.world().get::<Transform>(castle).unwrap();
+        assert_eq!(transform.translation, Vec3::ZERO);
+        let model = app.world().get::<Children>(castle).unwrap()[0];
+        let model_transform = app.world().get::<Transform>(model).unwrap();
+        // The bottom of the cylinder touches the ground.
+        assert_eq!(model_transform.translation.y - CASTLE_HEIGHT / 2.0, 0.0);
+    }
+
+    #[test]
+    fn a_monster_hitting_the_castle_damages_it_and_bounces_off() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        let monster = spawn_monster_at_wall(&mut app);
+
+        for _ in 0..10 {
+            app.update();
+        }
+
+        assert_eq!(health(&mut app), CASTLE_MAX_HEALTH - MONSTER_CASTLE_DAMAGE);
+        let distance = app.world().get::<Transform>(monster).unwrap().translation.x;
+        assert!(
+            distance > CASTLE_RADIUS + 2.0,
+            "pushed far away: {distance}"
+        );
+        assert_eq!(
+            app.world().get::<Transform>(castle).unwrap().translation,
+            Vec3::ZERO,
+            "the castle doesn't move"
+        );
+        assert!(app.world().get::<CastleHit>(castle).is_some());
+    }
+
+    #[test]
+    fn a_monster_keeps_coming_back_and_hits_again() {
+        let mut app = app();
+        spawn_monster_at_wall(&mut app);
+
+        // Bounce, recover, and walk back: 5 seconds is plenty.
+        for _ in 0..250 {
+            app.update();
+        }
+
+        assert!(health(&mut app) <= CASTLE_MAX_HEALTH - 2.0 * MONSTER_CASTLE_DAMAGE);
+    }
+
+    #[test]
+    fn the_castle_shakes_and_flashes_then_settles() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        let model = app.world().get::<Children>(castle).unwrap()[0];
+        spawn_monster_at_wall(&mut app);
+
+        app.update();
+        app.update();
+        let flash = app.world().resource::<CastleMaterials>().flash.clone();
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(model)
+                .unwrap()
+                .0,
+            flash
+        );
+        assert_ne!(
+            app.world().get::<Transform>(model).unwrap().translation,
+            model_transform(Vec3::ZERO).translation
+        );
+
+        for _ in 0..20 {
+            app.update();
+        }
+        let normal = app.world().resource::<CastleMaterials>().normal.clone();
+        assert_eq!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(model)
+                .unwrap()
+                .0,
+            normal
+        );
+        assert_eq!(
+            *app.world().get::<Transform>(model).unwrap(),
+            model_transform(Vec3::ZERO)
+        );
+    }
+
+    #[test]
+    fn zero_health_ends_the_run() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        app.world_mut()
+            .get_mut::<CastleHealth>(castle)
+            .unwrap()
+            .current = MONSTER_CASTLE_DAMAGE;
+        spawn_monster_at_wall(&mut app);
+
+        app.update();
+        app.update();
+
+        assert_eq!(health(&mut app), 0.0);
+        assert_eq!(
+            *app.world().resource::<State<GameState>>().get(),
+            GameState::GameOver
+        );
+    }
+
+    #[test]
+    fn the_health_bar_shows_the_castle_health() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        app.world_mut()
+            .get_mut::<CastleHealth>(castle)
+            .unwrap()
+            .current = CASTLE_MAX_HEALTH / 4.0;
+
+        app.update();
+
+        let width = app
+            .world_mut()
+            .query_filtered::<&Node, With<HealthBarFill>>()
+            .single(app.world())
+            .unwrap()
+            .width;
+        assert_eq!(width, Val::Percent(25.0));
+    }
+}

@@ -56,40 +56,36 @@ impl Plugin for CollisionPlugin {
     }
 }
 
-/// Reports every player-side entity that overlaps a monster.
+/// Reports every pair of a player-side entity and a monster that overlap.
 ///
-/// A player-side entity collides with at most one monster per frame, because a collision puts
-/// it into recovery, during which it doesn't collide at all. Recovering entities are skipped.
+/// Recovering entities on either side are skipped. Deciding what a collision does, such as
+/// a knight only hitting one monster at a time, is up to the systems that read the messages.
 ///
 /// Every player-side entity is checked against every monster. That's fine for now, and a
 /// spatial grid can replace it once swarms get large (see ADR 0002).
 fn detect_collisions(
-    players: Query<(Entity, &Transform, &Collider, &Side), Without<Recovering>>,
-    monsters: Query<(Entity, &Transform, &Collider, &Side)>,
+    colliders: Query<(Entity, &Transform, &Collider, &Side), Without<Recovering>>,
     mut collisions: MessageWriter<Collision>,
 ) {
-    let monsters: Vec<_> = monsters
+    let monsters: Vec<_> = colliders
         .iter()
         .filter(|(.., side)| **side == Side::Monster)
         .collect();
-    for (player, transform, collider, side) in &players {
+    for (player, transform, collider, side) in &colliders {
         if *side != Side::Player {
             continue;
         }
-        let hit = monsters
-            .iter()
-            .find(|(_, monster_transform, monster_collider, _)| {
-                collider.overlaps(
-                    transform.translation,
-                    monster_collider,
-                    monster_transform.translation,
-                )
-            });
-        if let Some((monster, ..)) = hit {
-            collisions.write(Collision {
-                player,
-                monster: *monster,
-            });
+        for (monster, monster_transform, monster_collider, _) in &monsters {
+            if collider.overlaps(
+                transform.translation,
+                monster_collider,
+                monster_transform.translation,
+            ) {
+                collisions.write(Collision {
+                    player,
+                    monster: *monster,
+                });
+            }
         }
     }
 }
@@ -162,11 +158,11 @@ mod tests {
         for side in [Side::Player, Side::Player, Side::Monster, Side::Monster] {
             app.world_mut().spawn((UNIT, side));
         }
-        // Two players overlap two monsters, so two collisions are expected, not more.
+        // Two players overlap two monsters: four player-monster pairs, and nothing else.
         app.update();
 
         let reported = &app.world().resource::<Reported>().0;
-        assert_eq!(reported.len(), 2);
+        assert_eq!(reported.len(), 4);
         for collision in reported {
             assert_eq!(
                 app.world().get::<Side>(collision.player),
@@ -177,6 +173,21 @@ mod tests {
                 Some(&Side::Monster)
             );
         }
+    }
+
+    #[test]
+    fn recovering_monsters_dont_collide() {
+        let mut app = app();
+        app.world_mut().spawn((UNIT, Side::Player));
+        app.world_mut().spawn((
+            UNIT,
+            Side::Monster,
+            Recovering::for_duration(std::time::Duration::from_secs(1)),
+        ));
+
+        app.update();
+
+        assert!(app.world().resource::<Reported>().0.is_empty());
     }
 
     #[test]

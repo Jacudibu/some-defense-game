@@ -1,4 +1,5 @@
-//! The static scene: the ground plane, the castle, the camera and the lighting.
+//! The static scene: the ground plane, the camera and the lighting. The castle is in
+//! [`crate::castle`].
 //!
 //! The world is 3D. Everything moves on the ground plane, which is the XZ plane at `y = 0`,
 //! and the castle sits at the origin.
@@ -7,10 +8,6 @@ use bevy::{camera::ScalingMode, prelude::*};
 
 /// Width and depth of the square ground plane, in world units.
 pub const GROUND_SIZE: f32 = 80.0;
-/// Radius of the castle cylinder. This is also its collision radius (see ADR 0002).
-pub const CASTLE_RADIUS: f32 = 4.0;
-/// Height of the castle cylinder.
-pub const CASTLE_HEIGHT: f32 = 3.0;
 
 /// The smallest area of the world the camera always shows, in world units.
 /// The camera shows more than this on the wider axis, depending on the window's aspect ratio.
@@ -21,10 +18,6 @@ const CAMERA_PITCH_DEGREES: f32 = 50.0;
 /// Distance of the camera from the castle. With an orthographic camera, this doesn't change
 /// the size of anything on screen. It only has to keep the whole scene between the clipping planes.
 const CAMERA_DISTANCE: f32 = 60.0;
-
-/// Marks the castle in the center of the plain.
-#[derive(Component)]
-pub struct Castle;
 
 /// Marks the ground plane.
 #[derive(Component)]
@@ -38,10 +31,7 @@ pub struct ScenePlugin;
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Startup,
-            (spawn_ground, spawn_castle, spawn_camera, spawn_lights),
-        );
+        app.add_systems(Startup, (spawn_ground, spawn_camera, spawn_lights));
     }
 }
 
@@ -55,21 +45,6 @@ fn spawn_ground(
         Ground,
         Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
         MeshMaterial3d(materials.add(Color::srgb(0.30, 0.45, 0.25))),
-    ));
-}
-
-fn spawn_castle(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    commands.spawn((
-        Name::new("Castle"),
-        Castle,
-        Mesh3d(meshes.add(Cylinder::new(CASTLE_RADIUS, CASTLE_HEIGHT))),
-        MeshMaterial3d(materials.add(Color::srgb(0.55, 0.52, 0.50))),
-        // A cylinder mesh is centered on its origin, so lift it to stand on the ground.
-        Transform::from_xyz(0.0, CASTLE_HEIGHT / 2.0, 0.0),
     ));
 }
 
@@ -124,19 +99,6 @@ mod tests {
             .add_plugins(ScenePlugin);
         app.update();
         app
-    }
-
-    #[test]
-    fn spawns_one_castle_standing_on_the_ground_at_the_center() {
-        let mut app = app();
-        let mut castles = app.world_mut().query_filtered::<&Transform, With<Castle>>();
-        let transforms: Vec<_> = castles.iter(app.world()).collect();
-
-        assert_eq!(transforms.len(), 1);
-        let translation = transforms[0].translation;
-        assert_eq!(translation.with_y(0.0), Vec3::ZERO);
-        // The bottom of the cylinder touches the ground.
-        assert_eq!(translation.y - CASTLE_HEIGHT / 2.0, 0.0);
     }
 
     #[test]

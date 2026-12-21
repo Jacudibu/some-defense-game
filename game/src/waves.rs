@@ -9,7 +9,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use rand::RngExt;
 
-use crate::{GameSystems, configure_game_systems, monsters::monster, random::GameRng};
+use crate::{GameState, GameSystems, configure_game_systems, monsters::monster, random::GameRng};
 
 /// Time from the start of one wave to the start of the next.
 pub const WAVE_INTERVAL: Duration = Duration::from_secs(20);
@@ -65,16 +65,22 @@ impl Plugin for WavesPlugin {
         configure_game_systems(app);
         app.init_resource::<Waves>()
             .add_systems(Startup, spawn_wave_text)
+            .add_systems(OnEnter(GameState::Playing), reset_waves)
             .add_systems(
                 Update,
                 (
                     (advance_waves, spawn_monsters)
                         .chain()
                         .in_set(GameSystems::Spawn),
-                    update_wave_text,
+                    update_wave_text.after(GameSystems::Spawn),
                 ),
             );
     }
+}
+
+/// Starts over from the first wave at the start of every run.
+fn reset_waves(mut waves: ResMut<Waves>) {
+    *waves = Waves::default();
 }
 
 fn advance_waves(time: Res<Time>, mut waves: ResMut<Waves>) {

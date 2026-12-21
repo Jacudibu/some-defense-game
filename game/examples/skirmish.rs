@@ -10,11 +10,11 @@ use bevy::prelude::*;
 use castle_defenders::{
     GamePlugin,
     billboard::UnitAppearance,
+    castle::CASTLE_RADIUS,
     collision::{Collider, Side},
     combat::{Damage, KnockbackPower, Recovering, RecoveryTime},
     monsters::Monster,
     movement::Velocity,
-    scene::CASTLE_RADIUS,
 };
 
 const KNIGHT_SPEED: f32 = 4.0;

@@ -2,11 +2,13 @@
 //!
 //! See `docs/gdd/` for the game design and `docs/adr/` for technical decisions.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, state::app::StatesPlugin};
 
 pub mod billboard;
+pub mod castle;
 pub mod collision;
 pub mod combat;
+pub mod game_over;
 pub mod monsters;
 pub mod movement;
 pub mod random;
@@ -27,6 +29,8 @@ impl Plugin for GamePlugin {
             random::RandomPlugin,
             monsters::MonstersPlugin,
             waves::WavesPlugin,
+            castle::CastlePlugin,
+            game_over::GameOverPlugin,
         ));
     }
 }
@@ -48,9 +52,28 @@ pub enum GameSystems {
     Feedback,
 }
 
-/// Orders the [`GameSystems`] sets. Every plugin that uses them calls this, so plugins
-/// also work on their own, such as in tests.
+/// Whether a run is going on or the castle has fallen.
+#[derive(States, Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GameState {
+    #[default]
+    Playing,
+    /// The castle has fallen. The game is frozen and shows the game over screen.
+    GameOver,
+}
+
+/// Marks entities that belong to a single run, such as monsters. They're removed when a new
+/// run starts.
+#[derive(Component, Debug, Default, Clone, Copy)]
+pub struct RunScoped;
+
+/// Sets up [`GameState`] and orders the [`GameSystems`] sets, which only run while
+/// [`GameState::Playing`]. Every plugin that uses them calls this, so plugins also work on
+/// their own, such as in tests.
 pub(crate) fn configure_game_systems(app: &mut App) {
+    if !app.is_plugin_added::<StatesPlugin>() {
+        app.add_plugins(StatesPlugin);
+    }
+    app.init_state::<GameState>();
     app.configure_sets(
         Update,
         (
@@ -61,6 +84,7 @@ pub(crate) fn configure_game_systems(app: &mut App) {
             GameSystems::ResolveCollisions,
             GameSystems::Feedback,
         )
-            .chain(),
+            .chain()
+            .run_if(in_state(GameState::Playing)),
     );
 }
