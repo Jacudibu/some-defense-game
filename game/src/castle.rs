@@ -195,6 +195,9 @@ fn resolve_castle_hits(
 
 /// Extra room that units steering around the castle keep from its wall, in world units.
 const STEERING_CLEARANCE: f32 = 0.3;
+/// How far a path may dip into the castle before the castle counts as in the way. Without it,
+/// rounding errors would trap units that stand exactly against the wall.
+const WALL_TOLERANCE: f32 = 0.05;
 
 /// The direction a ground unit at `from` with the given `radius` should walk to reach `to`
 /// without running into the castle. The result is a unit vector on the ground, or zero if
@@ -207,13 +210,23 @@ pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
     let from = from.with_y(0.0);
     let to = to.with_y(0.0);
     let straight = (to - from).normalize_or_zero();
-    let clear_radius = CASTLE_RADIUS + radius + STEERING_CLEARANCE;
+    // Units can't get closer to the center than this, because the castle pushes them out.
+    let blocked_radius = CASTLE_RADIUS + radius;
+    // When going around, units keep a little more room, so they don't scrape along the wall.
+    let clear_radius = blocked_radius + STEERING_CLEARANCE;
 
-    // Is the castle in the way? Find the point on the path closest to the castle's center.
-    let path = to - from;
+    // Is the castle in the way? Only if the path crosses into the castle. A target at the
+    // wall, such as a monster that just bounced off it, counts as standing at the wall.
+    let goal = if to.length() < blocked_radius {
+        to.normalize_or(Vec3::Z) * blocked_radius
+    } else {
+        to
+    };
+    let path = goal - from;
     let along = (-from).dot(path) / path.length_squared().max(f32::EPSILON);
     let closest = from + path * along.clamp(0.0, 1.0);
-    if closest.length() >= clear_radius {
+    // The tolerance lets a unit that's pressed against the wall walk away from it.
+    if closest.length() >= blocked_radius - WALL_TOLERANCE {
         return straight;
     }
 
@@ -230,15 +243,15 @@ pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
         }
     };
 
-    if distance <= clear_radius * 1.01 {
-        // Standing against the wall: walk along it.
+    if distance <= clear_radius {
+        // Close to the wall: walk along it.
         let along_wall = Vec3::new(-outward.z, 0.0, outward.x);
         let step = pick([from + along_wall, from - along_wall]) - from;
         return step.normalize();
     }
 
-    // Head for the point where the path just touches the castle. Seen from the castle's
-    // center, it's at this angle from the unit.
+    // Head for the point where the path just touches the castle, with some room to spare.
+    // Seen from the castle's center, it's at this angle from the unit.
     let angle = (clear_radius / distance).acos();
     let tangent_points =
         [angle, -angle].map(|angle| Quat::from_rotation_y(angle).mul_vec3(outward) * clear_radius);
@@ -584,6 +597,32 @@ mod tests {
         // Walking that way doesn't hit the castle: the path stays outside of it.
         let closest_approach = from - direction * from.dot(direction);
         assert!(closest_approach.length() >= CASTLE_RADIUS + 0.5);
+    }
+
+    #[test]
+    fn units_against_the_wall_can_walk_away_from_it() {
+        let from = Vec3::new(0.0, 0.0, CASTLE_RADIUS + 0.5);
+        let to = Vec3::new(3.0, 0.0, 12.0);
+
+        let direction = direction_around_castle(from, to, 0.5);
+
+        assert!(
+            direction.abs_diff_eq((to - from).normalize(), 1e-5),
+            "straight to the target: {direction}"
+        );
+    }
+
+    #[test]
+    fn units_head_straight_for_targets_at_the_wall_on_their_side() {
+        let from = Vec3::new(9.0, 0.0, 2.0);
+        let to = Vec3::new(CASTLE_RADIUS + 0.45, 0.0, 1.0);
+
+        let direction = direction_around_castle(from, to, 0.5);
+
+        assert!(
+            direction.abs_diff_eq((to - from).normalize(), 1e-5),
+            "{direction}"
+        );
     }
 
     #[test]

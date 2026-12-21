@@ -273,6 +273,56 @@ mod tests {
     }
 
     #[test]
+    fn a_knight_at_the_castle_wall_walks_away_from_it() {
+        let mut app = app();
+        app.add_plugins(AssetPlugin::default())
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins(crate::castle::CastlePlugin);
+        let knight = app
+            .world_mut()
+            .spawn(knight(Vec3::new(0.0, 0.0, CASTLE_RADIUS + KNIGHT_RADIUS)))
+            .id();
+        let destination = Vec3::new(2.0, 0.0, 12.0);
+        app.world_mut().get_mut::<Wander>(knight).unwrap().0 = Some(destination);
+
+        for _ in 0..40 {
+            app.update();
+        }
+
+        assert!(position(&app, knight).length() > CASTLE_RADIUS + 2.0);
+    }
+
+    /// Monsters gather at the castle wall, because they bounce off it. A knight on the same
+    /// side has to charge straight at them, not circle the castle.
+    #[test]
+    fn knights_attack_monsters_at_the_castle_wall() {
+        let mut app = app();
+        app.add_plugins((AssetPlugin::default(), CollisionPlugin, CombatPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins(crate::castle::CastlePlugin);
+        let monster = spawn_monster(
+            &mut app,
+            Vec3::new(CASTLE_RADIUS + crate::monsters::MONSTER_RADIUS, 0.0, 1.0),
+        );
+        app.world_mut().spawn(knight(Vec3::new(9.0, 0.0, 2.0)));
+
+        for _ in 0..60 {
+            app.update();
+        }
+
+        let health = app
+            .world()
+            .get::<Health>(monster)
+            .map_or(0.0, |health| health.0);
+        assert!(
+            health < MONSTER_HEALTH,
+            "the knight never reached the monster"
+        );
+    }
+
+    #[test]
     fn a_knight_fights_monsters_it_reaches() {
         let mut app = app();
         app.add_plugins((CollisionPlugin, CombatPlugin));
