@@ -21,7 +21,7 @@ use crate::{
 pub const PLAYER_SPEED: f32 = 6.0;
 pub const PLAYER_RADIUS: f32 = 0.5;
 pub const PLAYER_HEIGHT: f32 = 1.7;
-pub const PLAYER_DAMAGE: f32 = 1.0;
+pub const PLAYER_DAMAGE: f32 = 2.0;
 /// How far the player character pushes monsters, in world units.
 pub const PLAYER_KNOCKBACK: f32 = 2.5;
 pub const PLAYER_RECOVERY: Duration = Duration::from_millis(600);
