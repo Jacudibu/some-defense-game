@@ -10,6 +10,7 @@ pub mod collision;
 pub mod combat;
 pub mod game_over;
 pub mod gold;
+pub mod knights;
 pub mod monsters;
 pub mod movement;
 pub mod player;
@@ -35,6 +36,7 @@ impl Plugin for GamePlugin {
             game_over::GameOverPlugin,
             player::PlayerPlugin,
             gold::GoldPlugin,
+            knights::KnightsPlugin,
         ));
     }
 }

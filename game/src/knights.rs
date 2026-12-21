@@ -1,0 +1,263 @@
+//! Knights (see `docs/gdd/vision.md`): they come out of a castle gate, wander around the
+//! castle, and charge any monster that comes close.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use rand::RngExt;
+
+use crate::{
+    GameSystems, RunScoped,
+    billboard::UnitAppearance,
+    castle::CASTLE_RADIUS,
+    collision::{Collider, Side},
+    combat::{Damage, KnockbackPower, RecoveryTime},
+    configure_game_systems,
+    monsters::Monster,
+    movement::Velocity,
+    random::GameRng,
+};
+
+/// Speed when charging a monster, in world units per second.
+pub const KNIGHT_SPEED: f32 = 4.0;
+/// Speed when wandering around with nothing to fight.
+pub const KNIGHT_WANDER_SPEED: f32 = 1.5;
+pub const KNIGHT_RADIUS: f32 = 0.5;
+pub const KNIGHT_HEIGHT: f32 = 1.6;
+pub const KNIGHT_DAMAGE: f32 = 1.0;
+/// How far a knight pushes monsters, in world units.
+pub const KNIGHT_KNOCKBACK: f32 = 2.5;
+pub const KNIGHT_RECOVERY: Duration = Duration::from_millis(600);
+/// Monsters closer than this to a knight get charged.
+pub const KNIGHT_SIGHT: f32 = 12.0;
+/// Knights wander between these distances from the center of the castle.
+pub const WANDER_MIN_DISTANCE: f32 = CASTLE_RADIUS + 2.0;
+pub const WANDER_MAX_DISTANCE: f32 = 16.0;
+/// How many gates the castle has. They're spread evenly around the castle, starting at
+/// the one facing the camera.
+pub const GATE_COUNT: usize = 4;
+const KNIGHT_COLOR: Color = Color::srgb(0.25, 0.45, 0.95);
+/// How close a wandering knight has to get to its destination before it picks a new one.
+const ARRIVAL_DISTANCE: f32 = 0.5;
+
+/// Marks a knight.
+#[derive(Component, Debug, Default)]
+#[require(Wander)]
+pub struct Knight;
+
+/// Where a knight walks when there's no monster in sight. `None` means it needs a new
+/// destination.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct Wander(pub Option<Vec3>);
+
+/// Where gate number `index` is: just outside the castle wall. Indices wrap around.
+pub fn gate_position(index: usize) -> Vec3 {
+    let angle = (index % GATE_COUNT) as f32 / GATE_COUNT as f32 * std::f32::consts::TAU;
+    // Angle 0 is the gate facing the camera, which looks toward -Z.
+    Vec3::new(angle.sin(), 0.0, angle.cos()) * (CASTLE_RADIUS + KNIGHT_RADIUS + 0.2)
+}
+
+/// Everything a knight needs, standing at `position`.
+pub fn knight(position: Vec3) -> impl Bundle {
+    (
+        Name::new("Knight"),
+        Knight,
+        RunScoped,
+        Transform::from_translation(position),
+        UnitAppearance {
+            color: KNIGHT_COLOR,
+            size: Vec2::new(KNIGHT_RADIUS * 2.0, KNIGHT_HEIGHT),
+            shadow_radius: KNIGHT_RADIUS,
+        },
+        Collider {
+            radius: KNIGHT_RADIUS,
+            height: KNIGHT_HEIGHT,
+        },
+        Side::Player,
+        Damage(KNIGHT_DAMAGE),
+        KnockbackPower(KNIGHT_KNOCKBACK),
+        RecoveryTime(KNIGHT_RECOVERY),
+        Velocity::default(),
+    )
+}
+
+pub struct KnightsPlugin;
+
+impl Plugin for KnightsPlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.add_systems(Update, steer_knights.in_set(GameSystems::Steer));
+    }
+}
+
+/// Sends each knight after the nearest monster in sight, or wandering if there's none.
+fn steer_knights(
+    mut rng: ResMut<GameRng>,
+    mut knights: Query<(&Transform, &mut Velocity, &mut Wander), With<Knight>>,
+    monsters: Query<&Transform, With<Monster>>,
+) {
+    for (transform, mut velocity, mut wander) in &mut knights {
+        let position = transform.translation.with_y(0.0);
+        let nearest = monsters
+            .iter()
+            .map(|monster| monster.translation.with_y(0.0))
+            .filter(|monster| monster.distance_squared(position) < KNIGHT_SIGHT * KNIGHT_SIGHT)
+            .min_by(|a, b| {
+                a.distance_squared(position)
+                    .total_cmp(&b.distance_squared(position))
+            });
+
+        if let Some(monster) = nearest {
+            // Charging resets wandering, so the knight picks a fresh spot nearby afterwards.
+            wander.0 = None;
+            velocity.0 = (monster - position).normalize_or_zero() * KNIGHT_SPEED;
+            continue;
+        }
+
+        let destination = match wander.0 {
+            Some(destination) if destination.distance(position) > ARRIVAL_DISTANCE => destination,
+            _ => {
+                let angle = rng.random_range(0.0..std::f32::consts::TAU);
+                let distance = rng.random_range(WANDER_MIN_DISTANCE..WANDER_MAX_DISTANCE);
+                let destination = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
+                wander.0 = Some(destination);
+                destination
+            }
+        };
+        velocity.0 = (destination - position).normalize_or_zero() * KNIGHT_WANDER_SPEED;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        collision::CollisionPlugin,
+        combat::{CombatPlugin, Health},
+        monsters::{MONSTER_HEALTH, monster},
+        movement::MovementPlugin,
+    };
+    use bevy::time::TimeUpdateStrategy;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(3))
+            .add_plugins((MinimalPlugins, MovementPlugin, KnightsPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )));
+        app
+    }
+
+    fn position(app: &App, entity: Entity) -> Vec3 {
+        app.world().get::<Transform>(entity).unwrap().translation
+    }
+
+    /// A monster that stands still, because the monsters' own steering isn't loaded.
+    fn spawn_monster(app: &mut App, position: Vec3) -> Entity {
+        app.world_mut().spawn(monster(position)).id()
+    }
+
+    #[test]
+    fn gates_are_just_outside_the_castle_wall() {
+        for index in 0..GATE_COUNT {
+            let gate = gate_position(index);
+            assert!(gate.length() > CASTLE_RADIUS + KNIGHT_RADIUS);
+            assert!(gate.length() < CASTLE_RADIUS + KNIGHT_RADIUS + 1.0);
+            assert_eq!(gate.y, 0.0);
+        }
+        // The first gate faces the camera.
+        assert!(gate_position(0).z > 0.0);
+        assert_eq!(gate_position(GATE_COUNT), gate_position(0));
+    }
+
+    #[test]
+    fn a_knight_moves_toward_a_nearby_monster() {
+        let mut app = app();
+        let start = Vec3::new(6.0, 0.0, 0.0);
+        let knight = app.world_mut().spawn(knight(start)).id();
+        let target = Vec3::new(12.0, 0.0, 4.0);
+        spawn_monster(&mut app, target);
+
+        for _ in 0..10 {
+            app.update();
+        }
+
+        let moved = position(&app, knight) - start;
+        assert!(
+            moved
+                .normalize()
+                .abs_diff_eq((target - start).normalize(), 1e-3),
+            "{moved}"
+        );
+        let elapsed = app.world().resource::<Time>().elapsed_secs();
+        assert!(
+            (moved.length() - KNIGHT_SPEED * elapsed).abs() < 1e-3,
+            "{moved}"
+        );
+    }
+
+    #[test]
+    fn a_knight_charges_the_nearest_monster() {
+        let mut app = app();
+        let start = Vec3::new(6.0, 0.0, 0.0);
+        let knight = app.world_mut().spawn(knight(start)).id();
+        spawn_monster(&mut app, Vec3::new(6.0, 0.0, -8.0));
+        spawn_monster(&mut app, Vec3::new(9.0, 0.0, 0.0));
+
+        app.update();
+        app.update();
+
+        let moved = position(&app, knight) - start;
+        assert!(moved.normalize().abs_diff_eq(Vec3::X, 1e-3), "{moved}");
+    }
+
+    #[test]
+    fn without_monsters_in_sight_knights_wander_around_the_castle() {
+        let mut app = app();
+        let knight = app.world_mut().spawn(knight(gate_position(0))).id();
+        spawn_monster(&mut app, Vec3::new(0.0, 0.0, -35.0));
+
+        let mut destinations = Vec::new();
+        for _ in 0..1200 {
+            app.update();
+            if let Some(destination) = app.world().get::<Wander>(knight).unwrap().0
+                && destinations.last() != Some(&destination)
+            {
+                destinations.push(destination);
+            }
+        }
+
+        assert!(
+            destinations.len() > 2,
+            "picks new destinations: {destinations:?}"
+        );
+        for destination in destinations {
+            let distance = destination.length();
+            assert!((WANDER_MIN_DISTANCE..WANDER_MAX_DISTANCE).contains(&distance));
+        }
+        let distance = position(&app, knight).length();
+        assert!(
+            distance < WANDER_MAX_DISTANCE + 1.0,
+            "stays near the castle"
+        );
+    }
+
+    #[test]
+    fn a_knight_fights_monsters_it_reaches() {
+        let mut app = app();
+        app.add_plugins((CollisionPlugin, CombatPlugin));
+        app.world_mut().spawn(knight(Vec3::new(6.0, 0.0, 0.0)));
+        let monster = spawn_monster(&mut app, Vec3::new(9.0, 0.0, 0.0));
+
+        for _ in 0..40 {
+            app.update();
+        }
+
+        let health = app
+            .world()
+            .get::<Health>(monster)
+            .map_or(0.0, |health| health.0);
+        assert!(health < MONSTER_HEALTH);
+    }
+}
