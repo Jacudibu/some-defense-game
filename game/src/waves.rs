@@ -20,8 +20,11 @@ pub const SPAWN_DURATION: Duration = Duration::from_secs(5);
 pub const SPAWN_DISTANCE: f32 = 35.0;
 
 /// How many monsters wave `wave` brings. Waves start at 1.
+///
+/// The first waves are small, so the player has time to collect gold and buy defenders.
+/// The quadratic part makes later waves grow faster and faster.
 pub fn monsters_in_wave(wave: u32) -> u32 {
-    4 + 3 * wave
+    2 + wave + wave * wave / 4
 }
 
 /// Progress through the waves.
@@ -164,6 +167,13 @@ mod tests {
             .iter(app.world())
             .map(|transform| transform.translation)
             .collect()
+    }
+
+    #[test]
+    fn the_first_waves_are_small() {
+        assert_eq!(monsters_in_wave(1), 3);
+        assert_eq!(monsters_in_wave(2), 5);
+        assert_eq!(monsters_in_wave(3), 7);
     }
 
     #[test]
