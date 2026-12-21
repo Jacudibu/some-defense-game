@@ -32,6 +32,7 @@ Goal: the whole core loop works with placeholder graphics. Monsters attack, the 
 - 0007 Knights
 - 0008 Archers and projectiles
 - 0009 Shop buttons and rising prices
+- 0010 The castle blocks friendly units
 
 ### Milestone 2: Upgrades and automation
 
