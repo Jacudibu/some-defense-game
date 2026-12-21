@@ -16,6 +16,8 @@ use crate::{
     monsters::Monster,
     movement::Velocity,
     random::GameRng,
+    shop::Purchases,
+    upgrades::{Upgrade, level, speed_factor},
 };
 
 /// Speed when charging a monster, in world units per second.
@@ -25,6 +27,10 @@ pub const KNIGHT_WANDER_SPEED: f32 = 1.5;
 pub const KNIGHT_RADIUS: f32 = 0.5;
 pub const KNIGHT_HEIGHT: f32 = 1.6;
 pub const KNIGHT_DAMAGE: f32 = 1.0;
+/// Each level of the speed upgrade adds this much of the base speed.
+pub const KNIGHT_SPEED_PER_LEVEL: f32 = 0.1;
+/// Each level of the damage upgrade adds this much damage.
+pub const KNIGHT_DAMAGE_PER_LEVEL: f32 = 1.0;
 /// How far a knight pushes monsters, in world units.
 pub const KNIGHT_KNOCKBACK: f32 = 2.5;
 pub const KNIGHT_RECOVERY: Duration = Duration::from_millis(600);
@@ -87,16 +93,24 @@ pub struct KnightsPlugin;
 impl Plugin for KnightsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
-        app.add_systems(Update, steer_knights.in_set(GameSystems::Steer));
+        app.add_systems(
+            Update,
+            (steer_knights, upgrade_knight_damage).in_set(GameSystems::Steer),
+        );
     }
 }
 
 /// Sends each knight after the nearest monster in sight, or wandering if there's none.
 fn steer_knights(
     mut rng: ResMut<GameRng>,
+    purchases: Option<Res<Purchases>>,
     mut knights: Query<(&Transform, &mut Velocity, &mut Wander), With<Knight>>,
     monsters: Query<&Transform, With<Monster>>,
 ) {
+    let speed_up = speed_factor(
+        level(purchases.as_deref(), Upgrade::KnightSpeed),
+        KNIGHT_SPEED_PER_LEVEL,
+    );
     for (transform, mut velocity, mut wander) in &mut knights {
         let position = transform.translation.with_y(0.0);
         let nearest = monsters
@@ -111,7 +125,8 @@ fn steer_knights(
         if let Some(monster) = nearest {
             // Charging resets wandering, so the knight picks a fresh spot nearby afterwards.
             wander.0 = None;
-            velocity.0 = direction_around_castle(position, monster, KNIGHT_RADIUS) * KNIGHT_SPEED;
+            velocity.0 =
+                direction_around_castle(position, monster, KNIGHT_RADIUS) * KNIGHT_SPEED * speed_up;
             continue;
         }
 
@@ -125,8 +140,27 @@ fn steer_knights(
                 destination
             }
         };
-        velocity.0 =
-            direction_around_castle(position, destination, KNIGHT_RADIUS) * KNIGHT_WANDER_SPEED;
+        velocity.0 = direction_around_castle(position, destination, KNIGHT_RADIUS)
+            * KNIGHT_WANDER_SPEED
+            * speed_up;
+    }
+}
+
+/// Gives every knight the damage of the current upgrade level: existing knights when the
+/// level changes, and new knights when they arrive.
+fn upgrade_knight_damage(
+    purchases: Option<Res<Purchases>>,
+    mut knights: Query<(&mut Damage, Ref<Knight>)>,
+) {
+    let changed = purchases
+        .as_ref()
+        .is_some_and(|purchases| purchases.is_changed());
+    let damage = KNIGHT_DAMAGE
+        + level(purchases.as_deref(), Upgrade::KnightDamage) as f32 * KNIGHT_DAMAGE_PER_LEVEL;
+    for (mut knight_damage, knight) in &mut knights {
+        if changed || knight.is_added() {
+            knight_damage.0 = damage;
+        }
     }
 }
 
@@ -339,5 +373,53 @@ mod tests {
             .get::<Health>(monster)
             .map_or(0.0, |health| health.0);
         assert!(health < MONSTER_HEALTH);
+    }
+
+    fn upgrade(app: &mut App, upgrade: Upgrade, levels: u32) {
+        let mut gold = app.world_mut().resource_mut::<crate::gold::Gold>();
+        gold.0 += 10_000;
+        for _ in 0..levels {
+            app.world_mut()
+                .write_message(crate::shop::Purchase(upgrade.into()));
+            app.update();
+        }
+    }
+
+    fn app_with_shop() -> App {
+        let mut app = app();
+        app.add_plugins((crate::gold::GoldPlugin, crate::shop::ShopPlugin));
+        app.update();
+        app
+    }
+
+    #[test]
+    fn speed_upgrades_make_knights_faster() {
+        let mut app = app_with_shop();
+        upgrade(&mut app, Upgrade::KnightSpeed, 2);
+        let knight = app.world_mut().spawn(knight(Vec3::new(0.0, 0.0, 6.0))).id();
+        spawn_monster(&mut app, Vec3::new(0.0, 0.0, 15.0));
+        app.update();
+
+        let speed = app.world().get::<Velocity>(knight).unwrap().0.length();
+        assert!((speed - KNIGHT_SPEED * 1.2).abs() < 1e-4, "{speed}");
+    }
+
+    #[test]
+    fn damage_upgrades_apply_to_existing_and_new_knights() {
+        let mut app = app_with_shop();
+        let existing = app.world_mut().spawn(knight(Vec3::new(0.0, 0.0, 6.0))).id();
+        app.update();
+
+        upgrade(&mut app, Upgrade::KnightDamage, 3);
+        let new = app
+            .world_mut()
+            .spawn(knight(Vec3::new(0.0, 0.0, -6.0)))
+            .id();
+        app.update();
+
+        for knight in [existing, new] {
+            let damage = app.world().get::<Damage>(knight).unwrap().0;
+            assert_eq!(damage, KNIGHT_DAMAGE + 3.0 * KNIGHT_DAMAGE_PER_LEVEL);
+        }
     }
 }

@@ -20,6 +20,7 @@ pub mod random;
 pub mod scene;
 pub mod shop;
 pub mod sounds;
+pub mod upgrades;
 pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.

@@ -1,5 +1,6 @@
 //! The shop (see `docs/gdd/economy.md`): buttons at the bottom of the screen buy defenders
-//! at any time. Every purchase makes the next unit of the same kind more expensive.
+//! and upgrades at any time. Every purchase makes the next one of the same item more
+//! expensive. Each unit type has a column, with its upgrades below the unit's button.
 //!
 //! Buttons and keyboard shortcuts both send a [`Purchase`] message, and a single system
 //! decides whether the player can afford it.
@@ -21,10 +22,11 @@ use crate::{
     gold::Gold,
     knights::{GATE_COUNT, gate_position, knight},
     random::GameRng,
+    upgrades::Upgrade,
 };
 
-/// How steeply prices rise: the price of the n-th unit of a kind is its base price times
-/// n to this power. 1 would be linear. This is a placeholder until we tune it in play.
+/// How steeply prices rise: the price of the n-th purchase of an item is its base price
+/// times n to this power. 1 would be linear. This is a placeholder until we tune it in play.
 pub const PRICE_GROWTH: f32 = 1.3;
 
 const BUTTON_COLOR: Color = Color::srgb(0.20, 0.20, 0.25);
@@ -78,33 +80,64 @@ impl UnitKind {
     }
 }
 
-/// The price of the next unit of `kind`, when `bought` of them have been bought already.
-pub fn price(kind: UnitKind, bought: u32) -> u32 {
-    (kind.base_price() as f32 * ((bought + 1) as f32).powf(PRICE_GROWTH)).round() as u32
+/// Something the shop sells: a unit, or a level of an upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShopItem {
+    Unit(UnitKind),
+    Upgrade(Upgrade),
 }
 
-/// How many units of each kind were bought this run.
+impl From<UnitKind> for ShopItem {
+    fn from(kind: UnitKind) -> Self {
+        ShopItem::Unit(kind)
+    }
+}
+
+impl From<Upgrade> for ShopItem {
+    fn from(upgrade: Upgrade) -> Self {
+        ShopItem::Upgrade(upgrade)
+    }
+}
+
+impl ShopItem {
+    /// The price of the first purchase.
+    pub fn base_price(self) -> u32 {
+        match self {
+            ShopItem::Unit(kind) => kind.base_price(),
+            ShopItem::Upgrade(upgrade) => upgrade.base_price(),
+        }
+    }
+}
+
+/// The price of the next purchase of `item`, when it was bought `bought` times already.
+pub fn price(item: impl Into<ShopItem>, bought: u32) -> u32 {
+    let base = item.into().base_price() as f32;
+    (base * ((bought + 1) as f32).powf(PRICE_GROWTH)).round() as u32
+}
+
+/// How often each item was bought this run. For an upgrade, that's its level.
 #[derive(Resource, Debug, Default)]
-pub struct Purchases(HashMap<UnitKind, u32>);
+pub struct Purchases(HashMap<ShopItem, u32>);
 
 impl Purchases {
-    pub fn bought(&self, kind: UnitKind) -> u32 {
-        self.0.get(&kind).copied().unwrap_or(0)
+    pub fn bought(&self, item: impl Into<ShopItem>) -> u32 {
+        self.0.get(&item.into()).copied().unwrap_or(0)
     }
 
-    /// The price of the next unit of `kind`.
-    pub fn price(&self, kind: UnitKind) -> u32 {
-        price(kind, self.bought(kind))
+    /// The price of the next purchase of `item`.
+    pub fn price(&self, item: impl Into<ShopItem>) -> u32 {
+        let item = item.into();
+        price(item, self.bought(item))
     }
 }
 
-/// The player wants to buy a unit. It's only bought if they can afford it.
+/// The player wants to buy something. It's only bought if they can afford it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Purchase(pub UnitKind);
+pub struct Purchase(pub ShopItem);
 
-/// A shop button and the kind of unit it buys.
+/// A shop button and what it buys.
 #[derive(Component, Debug)]
-pub struct ShopButton(pub UnitKind);
+pub struct ShopButton(pub ShopItem);
 
 pub struct ShopPlugin;
 
@@ -136,7 +169,7 @@ fn buy_with_keys(keys: Option<Res<ButtonInput<KeyCode>>>, mut purchases: Message
     };
     for kind in UnitKind::ALL {
         if keys.just_pressed(kind.key()) {
-            purchases.write(Purchase(kind));
+            purchases.write(Purchase(kind.into()));
         }
     }
 }
@@ -151,7 +184,8 @@ fn buy_with_button(
     }
 }
 
-/// Buys every requested unit the player can afford, and places it at the castle.
+/// Buys everything requested that the player can afford, and places new units at the castle.
+/// Upgrades need nothing else: their level is the number of purchases.
 fn buy(
     mut commands: Commands,
     mut requests: MessageReader<Purchase>,
@@ -159,13 +193,16 @@ fn buy(
     mut purchases: ResMut<Purchases>,
     mut rng: ResMut<GameRng>,
 ) {
-    for Purchase(kind) in requests.read().copied() {
-        let price = purchases.price(kind);
+    for Purchase(item) in requests.read().copied() {
+        let price = purchases.price(item);
         if gold.0 < price {
             continue;
         }
         gold.0 -= price;
-        *purchases.0.entry(kind).or_default() += 1;
+        *purchases.0.entry(item).or_default() += 1;
+        let ShopItem::Unit(kind) = item else {
+            continue;
+        };
         match kind {
             UnitKind::Knight => {
                 let gate = rng.random_range(0..GATE_COUNT);
@@ -191,26 +228,65 @@ fn spawn_shop(mut commands: Commands) {
                 bottom: Val::Px(16.0),
                 width: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
+                align_items: AlignItems::End,
                 column_gap: Val::Px(12.0),
                 ..default()
             },
         ))
         .with_children(|shop| {
             for kind in UnitKind::ALL {
+                let upgrades = Upgrade::ALL
+                    .into_iter()
+                    .filter(|upgrade| upgrade.unit() == kind)
+                    .map(ShopItem::Upgrade);
+                // Upgrades on top, so the unit buttons stay in one row at the bottom.
+                let items: Vec<ShopItem> = upgrades.chain([ShopItem::Unit(kind)]).collect();
                 shop.spawn((
-                    Name::new(format!("{} button", kind.name())),
-                    Button,
-                    ShopButton(kind),
+                    Name::new(format!("{} column", kind.name())),
                     Node {
-                        padding: UiRect::axes(Val::Px(16.0), Val::Px(10.0)),
-                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Stretch,
+                        row_gap: Val::Px(6.0),
                         ..default()
                     },
-                    BackgroundColor(BUTTON_COLOR),
                 ))
-                .with_child((Text::new(""), TextColor(TEXT_COLOR)));
+                .with_children(|column| {
+                    for item in items {
+                        column
+                            .spawn((
+                                Name::new(format!("{} button", button_name(item))),
+                                Button,
+                                ShopButton(item),
+                                Node {
+                                    padding: UiRect::axes(Val::Px(16.0), Val::Px(10.0)),
+                                    border_radius: BorderRadius::all(Val::Px(6.0)),
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(BUTTON_COLOR),
+                            ))
+                            .with_child((Text::new(""), TextColor(TEXT_COLOR)));
+                    }
+                });
             }
         });
+}
+
+fn button_name(item: ShopItem) -> String {
+    match item {
+        ShopItem::Unit(kind) => kind.name().to_string(),
+        ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.unit().name(), upgrade.name()),
+    }
+}
+
+/// What a button says, for an item that costs `price` and was bought `bought` times.
+fn button_label(item: ShopItem, bought: u32, price: u32) -> String {
+    match item {
+        ShopItem::Unit(kind) => format!("[{}] {}: {} gold", kind.key_label(), kind.name(), price),
+        ShopItem::Upgrade(upgrade) => {
+            format!("{} lv. {}: {} gold", upgrade.name(), bought + 1, price)
+        }
+    }
 }
 
 /// Shows each button's current price, and disables the buttons the player can't afford.
@@ -231,8 +307,8 @@ fn update_shop_buttons(
         return;
     }
     for (button, shop_button, children, mut background, disabled) in &mut buttons {
-        let kind = shop_button.0;
-        let price = purchases.price(kind);
+        let item = shop_button.0;
+        let price = purchases.price(item);
         let affordable = gold.0 >= price;
 
         if affordable && disabled {
@@ -248,7 +324,7 @@ fn update_shop_buttons(
 
         for child in children.iter() {
             if let Ok((mut text, mut color)) = texts.get_mut(child) {
-                text.0 = format!("[{}] {}: {} gold", kind.key_label(), kind.name(), price);
+                text.0 = button_label(item, purchases.bought(item), price);
                 color.0 = if affordable {
                     TEXT_COLOR
                 } else {
@@ -291,17 +367,18 @@ mod tests {
             .count()
     }
 
-    fn request(app: &mut App, kind: UnitKind) {
-        app.world_mut().write_message(Purchase(kind));
+    fn request(app: &mut App, item: impl Into<ShopItem>) {
+        app.world_mut().write_message(Purchase(item.into()));
         app.update();
     }
 
-    fn button_text(app: &mut App, kind: UnitKind) -> (String, bool) {
+    fn button_text(app: &mut App, item: impl Into<ShopItem>) -> (String, bool) {
+        let item = item.into();
         let (children, disabled) = app
             .world_mut()
             .query::<(&ShopButton, &Children, Has<InteractionDisabled>)>()
             .iter(app.world())
-            .find(|(button, ..)| button.0 == kind)
+            .find(|(button, ..)| button.0 == item)
             .map(|(_, children, disabled)| (children.to_vec(), disabled))
             .unwrap();
         let text = app.world().get::<Text>(children[0]).unwrap().0.clone();
@@ -310,14 +387,18 @@ mod tests {
 
     #[test]
     fn prices_rise_a_bit_faster_than_linearly() {
-        for kind in UnitKind::ALL {
-            assert_eq!(price(kind, 0), kind.base_price());
+        let items = UnitKind::ALL
+            .map(ShopItem::from)
+            .into_iter()
+            .chain(Upgrade::ALL.map(ShopItem::from));
+        for item in items {
+            assert_eq!(price(item, 0), item.base_price());
             for bought in 0..20 {
-                assert!(price(kind, bought + 1) > price(kind, bought));
+                assert!(price(item, bought + 1) > price(item, bought));
             }
-            // Linear prices would make the 10th unit cost 10 times the base price.
-            assert!(price(kind, 9) > 10 * kind.base_price());
-            assert!(price(kind, 9) < 30 * kind.base_price());
+            // Linear prices would make the 10th purchase cost 10 times the base price.
+            assert!(price(item, 9) > 10 * item.base_price());
+            assert!(price(item, 9) < 30 * item.base_price());
         }
     }
 
@@ -390,11 +471,52 @@ mod tests {
     }
 
     #[test]
+    fn buying_an_upgrade_raises_its_level_and_price() {
+        let mut app = app();
+        let upgrade = Upgrade::KnightDamage;
+        set_gold(&mut app, 100);
+
+        request(&mut app, upgrade);
+
+        assert_eq!(gold(&app), 100 - upgrade.base_price());
+        let purchases = app.world().resource::<Purchases>();
+        assert_eq!(crate::upgrades::level(Some(purchases), upgrade), 1);
+        assert_eq!(purchases.price(upgrade), price(upgrade, 1));
+        assert_eq!(count::<With<Knight>>(&mut app), 0, "no unit comes with it");
+    }
+
+    #[test]
+    fn an_upgrade_without_enough_gold_does_nothing() {
+        let mut app = app();
+        let upgrade = Upgrade::KnightSpeed;
+        set_gold(&mut app, upgrade.base_price() - 1);
+
+        request(&mut app, upgrade);
+
+        assert_eq!(gold(&app), upgrade.base_price() - 1);
+        assert_eq!(app.world().resource::<Purchases>().bought(upgrade), 0);
+    }
+
+    #[test]
+    fn upgrade_buttons_show_the_next_level_and_its_price() {
+        let mut app = app();
+        let upgrade = Upgrade::KnightSpeed;
+        set_gold(&mut app, 100);
+        request(&mut app, upgrade);
+        app.update();
+
+        let (text, disabled) = button_text(&mut app, upgrade);
+        assert_eq!(text, format!("Speed lv. 2: {} gold", price(upgrade, 1)));
+        assert!(!disabled);
+    }
+
+    #[test]
     fn a_new_run_resets_prices() {
         let mut app = app();
         app.add_plugins((WavesPlugin, GameOverPlugin));
         set_gold(&mut app, 100);
         request(&mut app, UnitKind::Knight);
+        request(&mut app, Upgrade::KnightSpeed);
 
         for state in [GameState::GameOver, GameState::Playing] {
             app.world_mut()
@@ -406,6 +528,13 @@ mod tests {
         assert_eq!(
             app.world().resource::<Purchases>().price(UnitKind::Knight),
             UnitKind::Knight.base_price()
+        );
+        assert_eq!(
+            app.world()
+                .resource::<Purchases>()
+                .bought(Upgrade::KnightSpeed),
+            0,
+            "upgrades are gone"
         );
         assert_eq!(count::<With<Knight>>(&mut app), 0, "bought units are gone");
     }
