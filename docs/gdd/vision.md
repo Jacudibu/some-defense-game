@@ -20,7 +20,7 @@ This project is also a testbed: its purpose is to explore a workflow for buildin
 2. Defenders fight them automatically (see [Combat](combat.md)).
 3. Defeated monsters drop gold, which is collected and brought back to the castle (see [Economy](economy.md)).
 4. The player spends gold on more defenders and castle upgrades, at any time.
-5. Repeat. Each wave is harder than the last.
+5. Repeat. Each wave is harder than the last, and waves don't wait for each other: a new wave can arrive while the last one is still fighting.
 
 The run ends when the castle's HP reaches zero.
 
@@ -66,9 +66,12 @@ One alternative is to flip the sides: the player is the **evil faction**, and th
 3. **A busy screen.** There's always something moving: swarms, defenders, projectiles, gold being carried home.
 4. **Simple, then deeper.** Every mechanic should work on its own in its simplest form before getting variants.
 
+## Ideas for later
+
+- Wave composition: give waves a threat level and build them from specific combinations of monster types.
+
 ## Open questions
 
-- [ ] Is there a pause between waves, or do they overlap as the difficulty rises?
 - [ ] Can the castle be repaired or healed?
 - [ ] Is there progression between runs (prestige, unlocks), or is each run self-contained?
 - [ ] How "idle" is it? Does the game keep running in the background or offline, or only while you watch?
