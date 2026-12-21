@@ -4,7 +4,7 @@
 
 ## Status
 
-🛠️ **Pre-production.** The core design is drafted and the first playable milestone is planned. No code yet.
+🛠️ **Milestone 1: First playable** is in progress. See [`docs/tasks/`](docs/tasks/README.md).
 
 ## Documentation
 
@@ -18,7 +18,7 @@ All design work and decisions are in [`docs/`](docs/README.md):
 
 ## Building
 
-The project is a Rust workspace (once code exists). CI runs:
+Run the game with `cargo run`. CI runs:
 
 ```sh
 cargo fmt --all --check
