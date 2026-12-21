@@ -7,8 +7,11 @@ use bevy::prelude::*;
 pub mod billboard;
 pub mod collision;
 pub mod combat;
+pub mod monsters;
 pub mod movement;
+pub mod random;
 pub mod scene;
+pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.
 pub struct GamePlugin;
@@ -21,6 +24,9 @@ impl Plugin for GamePlugin {
             billboard::BillboardPlugin,
             collision::CollisionPlugin,
             combat::CombatPlugin,
+            random::RandomPlugin,
+            monsters::MonstersPlugin,
+            waves::WavesPlugin,
         ));
     }
 }
@@ -28,6 +34,10 @@ impl Plugin for GamePlugin {
 /// The order of the game's systems within each frame, in [`Update`].
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum GameSystems {
+    /// New units appear.
+    Spawn,
+    /// Units decide where to go by setting their velocity.
+    Steer,
     /// Units move: walking, knockback, and timers that free them up again.
     Move,
     /// Overlapping colliders are found and reported as messages.
@@ -44,6 +54,8 @@ pub(crate) fn configure_game_systems(app: &mut App) {
     app.configure_sets(
         Update,
         (
+            GameSystems::Spawn,
+            GameSystems::Steer,
             GameSystems::Move,
             GameSystems::DetectCollisions,
             GameSystems::ResolveCollisions,
