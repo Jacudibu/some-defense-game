@@ -277,7 +277,7 @@ fn keep_friendly_units_outside(
     };
     let center = castle.translation.with_y(0.0);
     for (mut transform, collider, side) in &mut units {
-        if *side != Side::Player || transform.translation.y >= CASTLE_HEIGHT {
+        if *side == Side::Monster || transform.translation.y >= CASTLE_HEIGHT {
             continue;
         }
         let offset = transform.translation.with_y(0.0) - center;

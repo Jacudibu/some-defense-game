@@ -53,7 +53,7 @@ impl Plugin for GoldPlugin {
     }
 }
 
-fn coin(position: Vec3) -> impl Bundle {
+pub fn coin(position: Vec3) -> impl Bundle {
     (
         Name::new("Coin"),
         Coin,
@@ -80,7 +80,7 @@ fn drop_coins(mut commands: Commands, mut killed: MessageReader<MonsterKilled>) 
 }
 
 /// The player character picks up every coin it touches.
-fn pick_up_coins(
+pub fn pick_up_coins(
     mut commands: Commands,
     mut gold: ResMut<Gold>,
     players: Query<(&Transform, &crate::collision::Collider), With<Player>>,

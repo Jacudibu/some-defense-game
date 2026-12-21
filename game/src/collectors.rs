@@ -1,0 +1,349 @@
+//! Collectors (see `docs/gdd/economy.md`): they gather coins on their own and bring them back
+//! to the castle. Their gold only counts once they arrive there.
+//!
+//! Each collector heads for the nearest coin that no other collector is heading for, and
+//! keeps collecting until it's full or no coins are left. Then it walks back to the castle
+//! wall and unloads. With nothing to do, it waits at the wall.
+//!
+//! Collectors are on [`Side::Neutral`], so monsters pass through them, but the castle still
+//! blocks them, and they walk around it like knights do.
+
+use std::collections::HashSet;
+
+use bevy::prelude::*;
+
+use crate::{
+    GameSystems, RunScoped,
+    billboard::UnitAppearance,
+    castle::{CASTLE_RADIUS, direction_around_castle},
+    collision::{Collider, Side},
+    configure_game_systems,
+    gold::{COIN_RADIUS, COIN_VALUE, Coin, Gold, pick_up_coins},
+    movement::Velocity,
+};
+
+pub const COLLECTOR_SPEED: f32 = 3.5;
+pub const COLLECTOR_RADIUS: f32 = 0.35;
+pub const COLLECTOR_HEIGHT: f32 = 1.0;
+/// How many coins a collector carries before it returns to the castle.
+pub const COLLECTOR_CAPACITY: u32 = 5;
+const COLLECTOR_COLOR: Color = Color::srgb(0.80, 0.85, 0.95);
+/// How close to the castle wall a collector has to be to unload.
+const UNLOAD_DISTANCE: f32 = 0.3;
+
+/// A collector and what it's carrying.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Collector {
+    /// Coins carried right now.
+    pub carrying: u32,
+    /// Coins it can carry at once.
+    pub capacity: u32,
+    /// The coin it's heading for. No other collector heads for the same coin.
+    pub target: Option<Entity>,
+}
+
+impl Default for Collector {
+    fn default() -> Self {
+        Self {
+            carrying: 0,
+            capacity: COLLECTOR_CAPACITY,
+            target: None,
+        }
+    }
+}
+
+impl Collector {
+    fn is_full(&self) -> bool {
+        self.carrying >= self.capacity
+    }
+}
+
+/// Everything a collector needs, standing at `position`.
+pub fn collector(position: Vec3) -> impl Bundle {
+    (
+        Name::new("Collector"),
+        Collector::default(),
+        RunScoped,
+        Transform::from_translation(position),
+        UnitAppearance {
+            sprite: None,
+            color: COLLECTOR_COLOR,
+            size: Vec2::new(COLLECTOR_RADIUS * 2.0, COLLECTOR_HEIGHT),
+            shadow_radius: COLLECTOR_RADIUS,
+        },
+        Collider {
+            radius: COLLECTOR_RADIUS,
+            height: COLLECTOR_HEIGHT,
+        },
+        Side::Neutral,
+        Velocity::default(),
+    )
+}
+
+pub struct CollectorsPlugin;
+
+impl Plugin for CollectorsPlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.init_resource::<Gold>().add_systems(
+            Update,
+            (
+                steer_collectors.in_set(GameSystems::Steer),
+                // After the player character, so that both never take the same coin.
+                (collect_coins, unload_at_castle)
+                    .after(GameSystems::Move)
+                    .after(pick_up_coins)
+                    .before(GameSystems::Feedback),
+            ),
+        );
+    }
+}
+
+/// Whether a collector at `position` stands at the castle wall.
+fn at_castle(position: Vec3) -> bool {
+    position.with_y(0.0).length() <= CASTLE_RADIUS + COLLECTOR_RADIUS + UNLOAD_DISTANCE
+}
+
+/// Picks each collector's next coin, and steers it there or back to the castle.
+fn steer_collectors(
+    mut collectors: Query<(&Transform, &mut Velocity, &mut Collector)>,
+    coins: Query<(Entity, &Transform), With<Coin>>,
+) {
+    // Coins that were picked up by someone else are gone, so their collectors look again.
+    for (_, _, mut collector) in &mut collectors {
+        if collector.target.is_some_and(|coin| !coins.contains(coin)) {
+            collector.target = None;
+        }
+    }
+    let mut claimed: HashSet<Entity> = collectors
+        .iter()
+        .filter_map(|(_, _, collector)| collector.target)
+        .collect();
+
+    for (transform, mut velocity, mut collector) in &mut collectors {
+        let position = transform.translation.with_y(0.0);
+        if collector.target.is_none() && !collector.is_full() {
+            let nearest = coins
+                .iter()
+                .filter(|(coin, _)| !claimed.contains(coin))
+                .min_by(|(_, a), (_, b)| {
+                    a.translation
+                        .distance_squared(position)
+                        .total_cmp(&b.translation.distance_squared(position))
+                });
+            if let Some((coin, _)) = nearest {
+                claimed.insert(coin);
+                collector.target = Some(coin);
+            }
+        }
+
+        let destination = match collector.target {
+            Some(coin) => coins.get(coin).ok().map(|(_, coin)| coin.translation),
+            // Full, or nothing left to collect: back to the nearest point of the wall.
+            None if !at_castle(position) => {
+                Some(position.normalize_or(Vec3::Z) * (CASTLE_RADIUS + COLLECTOR_RADIUS))
+            }
+            None => None,
+        };
+        velocity.0 = destination.map_or(Vec3::ZERO, |destination| {
+            direction_around_castle(position, destination, COLLECTOR_RADIUS) * COLLECTOR_SPEED
+        });
+    }
+}
+
+/// Collectors pick up the coin they're heading for once they reach it.
+fn collect_coins(
+    mut commands: Commands,
+    mut collectors: Query<(&Transform, &mut Collector)>,
+    coins: Query<&Transform, With<Coin>>,
+) {
+    let reach = COLLECTOR_RADIUS + COIN_RADIUS;
+    for (transform, mut collector) in &mut collectors {
+        let Some(coin) = collector.target else {
+            continue;
+        };
+        let Ok(coin_transform) = coins.get(coin) else {
+            continue;
+        };
+        let distance = (coin_transform.translation - transform.translation).with_y(0.0);
+        if distance.length_squared() < reach * reach {
+            commands.entity(coin).despawn();
+            collector.carrying += 1;
+            collector.target = None;
+        }
+    }
+}
+
+/// Collectors at the castle hand over what they carry, unless they're still collecting.
+fn unload_at_castle(mut gold: ResMut<Gold>, mut collectors: Query<(&Transform, &mut Collector)>) {
+    for (transform, mut collector) in &mut collectors {
+        let collecting = collector.target.is_some() && !collector.is_full();
+        if collector.carrying == 0 || collecting || !at_castle(transform.translation) {
+            continue;
+        }
+        gold.0 += collector.carrying * COIN_VALUE;
+        collector.carrying = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        castle::CastlePlugin,
+        collision::{Collision, CollisionPlugin},
+        gold::{GoldPlugin, coin},
+        monsters::monster,
+        movement::MovementPlugin,
+        random::GameRng,
+    };
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(4))
+            .add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins((
+                MovementPlugin,
+                CollisionPlugin,
+                CastlePlugin,
+                GoldPlugin,
+                CollectorsPlugin,
+            ))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )));
+        app.update();
+        app
+    }
+
+    fn gold(app: &App) -> u32 {
+        app.world().resource::<Gold>().0
+    }
+
+    fn carrying(app: &App, collector: Entity) -> u32 {
+        app.world().get::<Collector>(collector).unwrap().carrying
+    }
+
+    fn coins_left(app: &mut App) -> usize {
+        app.world_mut()
+            .query_filtered::<(), With<Coin>>()
+            .iter(app.world())
+            .count()
+    }
+
+    fn spawn_collector(app: &mut App) -> Entity {
+        app.world_mut()
+            .spawn(collector(Vec3::new(
+                0.0,
+                0.0,
+                CASTLE_RADIUS + COLLECTOR_RADIUS,
+            )))
+            .id()
+    }
+
+    fn run_until(app: &mut App, done: impl Fn(&mut App) -> bool) {
+        for _ in 0..1000 {
+            app.update();
+            if done(app) {
+                return;
+            }
+        }
+        panic!("timed out");
+    }
+
+    #[test]
+    fn collectors_bring_coins_back_and_the_gold_counts_on_arrival() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        for x in [-2.0, 0.0, 2.0] {
+            app.world_mut().spawn(coin(Vec3::new(x, 0.0, 12.0)));
+        }
+
+        run_until(&mut app, |app| coins_left(app) == 0);
+        assert_eq!(carrying(&app, collector), 3);
+        assert_eq!(gold(&app), 0, "nothing counts before the collector is back");
+
+        run_until(&mut app, |app| carrying(app, collector) == 0);
+        assert_eq!(gold(&app), 3 * COIN_VALUE);
+        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        assert!(at_castle(position));
+    }
+
+    #[test]
+    fn full_collectors_return_without_picking_up_more() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        let total = COLLECTOR_CAPACITY + 2;
+        for i in 0..total {
+            app.world_mut()
+                .spawn(coin(Vec3::new(i as f32 * 0.5, 0.0, 10.0)));
+        }
+
+        run_until(&mut app, |app| {
+            carrying(app, collector) == COLLECTOR_CAPACITY
+        });
+        assert_eq!(coins_left(&mut app), 2);
+        run_until(&mut app, |app| gold(app) > 0);
+        assert_eq!(gold(&app), COLLECTOR_CAPACITY * COIN_VALUE);
+    }
+
+    #[test]
+    fn two_collectors_never_head_for_the_same_coin() {
+        let mut app = app();
+        let first = spawn_collector(&mut app);
+        let second = spawn_collector(&mut app);
+        app.world_mut().spawn(coin(Vec3::new(0.0, 0.0, 10.0)));
+        app.world_mut().spawn(coin(Vec3::new(0.0, 0.0, 14.0)));
+        app.update();
+
+        let target = |entity| app.world().get::<Collector>(entity).unwrap().target;
+        assert!(target(first).is_some());
+        assert!(target(second).is_some());
+        assert_ne!(target(first), target(second));
+    }
+
+    #[test]
+    fn idle_collectors_wait_at_the_castle() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Velocity>(collector).unwrap().0,
+            Vec3::ZERO
+        );
+    }
+
+    #[test]
+    fn monsters_pass_through_collectors() {
+        let mut app = app();
+        app.world_mut().spawn(collector(Vec3::new(0.0, 0.0, 10.0)));
+        app.world_mut().spawn(monster(Vec3::new(0.2, 0.0, 10.0)));
+        app.update();
+
+        assert_eq!(
+            app.world()
+                .resource::<Messages<Collision>>()
+                .iter_current_update_messages()
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn the_castle_blocks_collectors() {
+        let mut app = app();
+        let collector = app
+            .world_mut()
+            .spawn(collector(Vec3::new(1.0, 0.0, 0.0)))
+            .id();
+        app.update();
+
+        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        assert!(position.length() >= CASTLE_RADIUS + COLLECTOR_RADIUS - 1e-4);
+    }
+}

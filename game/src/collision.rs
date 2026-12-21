@@ -1,7 +1,7 @@
 //! Collision detection between upright cylinders (see ADR 0002).
 //!
 //! Every collider is a circle on the XZ plane that reaches from its entity's position up to
-//! a given height. Only entities on opposite [`Side`]s collide. Each collision is reported as
+//! a given height. Only entities on the player's and the monsters' [`Side`] collide with each other. Each collision is reported as
 //! a [`Collision`] message, which other systems turn into damage and knockback.
 
 use bevy::prelude::*;
@@ -14,6 +14,9 @@ pub enum Side {
     /// The player's units and projectiles.
     Player,
     Monster,
+    /// On neither side, such as collectors: it collides with nothing, but the castle still
+    /// keeps it outside.
+    Neutral,
 }
 
 /// An upright cylinder standing on its entity's position.

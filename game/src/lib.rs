@@ -7,6 +7,7 @@ use bevy::{prelude::*, state::app::StatesPlugin};
 pub mod archers;
 pub mod billboard;
 pub mod castle;
+pub mod collectors;
 pub mod collision;
 pub mod combat;
 pub mod game_over;
@@ -43,6 +44,7 @@ impl Plugin for GamePlugin {
             player::PlayerPlugin,
             knights::KnightsPlugin,
             archers::ArchersPlugin,
+            collectors::CollectorsPlugin,
             gold::GoldPlugin,
             shop::ShopPlugin,
             sounds::SoundsPlugin,

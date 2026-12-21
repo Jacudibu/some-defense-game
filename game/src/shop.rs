@@ -16,6 +16,7 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems,
     archers::random_archer,
+    collectors::collector,
     configure_game_systems,
     gold::Gold,
     knights::{GATE_COUNT, gate_position, knight},
@@ -36,15 +37,17 @@ const DISABLED_TEXT_COLOR: Color = Color::srgb(0.45, 0.45, 0.45);
 pub enum UnitKind {
     Knight,
     Archer,
+    Collector,
 }
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 2] = [UnitKind::Knight, UnitKind::Archer];
+    pub const ALL: [UnitKind; 3] = [UnitKind::Knight, UnitKind::Archer, UnitKind::Collector];
 
     pub fn name(self) -> &'static str {
         match self {
             UnitKind::Knight => "Knight",
             UnitKind::Archer => "Archer",
+            UnitKind::Collector => "Collector",
         }
     }
 
@@ -53,6 +56,7 @@ impl UnitKind {
         match self {
             UnitKind::Knight => 5,
             UnitKind::Archer => 8,
+            UnitKind::Collector => 6,
         }
     }
 
@@ -61,6 +65,7 @@ impl UnitKind {
         match self {
             UnitKind::Knight => KeyCode::Digit1,
             UnitKind::Archer => KeyCode::Digit2,
+            UnitKind::Collector => KeyCode::Digit3,
         }
     }
 
@@ -68,6 +73,7 @@ impl UnitKind {
         match self {
             UnitKind::Knight => "1",
             UnitKind::Archer => "2",
+            UnitKind::Collector => "3",
         }
     }
 }
@@ -167,6 +173,10 @@ fn buy(
             }
             UnitKind::Archer => {
                 commands.spawn(random_archer(&mut rng));
+            }
+            UnitKind::Collector => {
+                let gate = rng.random_range(0..GATE_COUNT);
+                commands.spawn(collector(gate_position(gate)));
             }
         }
     }
@@ -316,15 +326,15 @@ mod tests {
         let mut app = app();
         set_gold(&mut app, 100);
 
-        request(&mut app, UnitKind::Knight);
-        request(&mut app, UnitKind::Archer);
+        for kind in UnitKind::ALL {
+            request(&mut app, kind);
+        }
 
-        assert_eq!(
-            gold(&app),
-            100 - UnitKind::Knight.base_price() - UnitKind::Archer.base_price()
-        );
+        let spent: u32 = UnitKind::ALL.iter().map(|kind| kind.base_price()).sum();
+        assert_eq!(gold(&app), 100 - spent);
         assert_eq!(count::<With<Knight>>(&mut app), 1);
         assert_eq!(count::<With<Archer>>(&mut app), 1);
+        assert_eq!(count::<With<crate::collectors::Collector>>(&mut app), 1);
         let purchases = app.world().resource::<Purchases>();
         assert_eq!(
             purchases.price(UnitKind::Knight),
