@@ -9,7 +9,7 @@ use rand::RngExt;
 use crate::{
     GameSystems, RunScoped,
     billboard::UnitAppearance,
-    castle::CASTLE_RADIUS,
+    castle::{CASTLE_RADIUS, direction_around_castle},
     collision::{Collider, Side},
     combat::{Damage, KnockbackPower, RecoveryTime},
     configure_game_systems,
@@ -110,7 +110,7 @@ fn steer_knights(
         if let Some(monster) = nearest {
             // Charging resets wandering, so the knight picks a fresh spot nearby afterwards.
             wander.0 = None;
-            velocity.0 = (monster - position).normalize_or_zero() * KNIGHT_SPEED;
+            velocity.0 = direction_around_castle(position, monster, KNIGHT_RADIUS) * KNIGHT_SPEED;
             continue;
         }
 
@@ -124,7 +124,8 @@ fn steer_knights(
                 destination
             }
         };
-        velocity.0 = (destination - position).normalize_or_zero() * KNIGHT_WANDER_SPEED;
+        velocity.0 =
+            direction_around_castle(position, destination, KNIGHT_RADIUS) * KNIGHT_WANDER_SPEED;
     }
 }
 
@@ -241,6 +242,34 @@ mod tests {
             distance < WANDER_MAX_DISTANCE + 1.0,
             "stays near the castle"
         );
+    }
+
+    /// A knight walking to a spot behind the castle, from straight behind it and from a little
+    /// to the side, gets there instead of getting stuck at the wall.
+    #[test]
+    fn knights_walk_around_the_castle() {
+        for start in [Vec3::new(0.0, 0.0, 8.0), Vec3::new(0.3, 0.0, 8.0)] {
+            let mut app = app();
+            app.add_plugins(AssetPlugin::default())
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .add_plugins(crate::castle::CastlePlugin);
+            let destination = Vec3::new(0.0, 0.0, -8.0);
+            let knight = app.world_mut().spawn(knight(start)).id();
+            app.world_mut().get_mut::<Wander>(knight).unwrap().0 = Some(destination);
+
+            let mut arrived = false;
+            for _ in 0..400 {
+                app.update();
+                let position = position(&app, knight);
+                assert!(position.length() >= CASTLE_RADIUS + KNIGHT_RADIUS - 1e-3);
+                if position.distance(destination) < 1.0 {
+                    arrived = true;
+                    break;
+                }
+            }
+            assert!(arrived, "from {start}: stuck at {}", position(&app, knight));
+        }
     }
 
     #[test]
