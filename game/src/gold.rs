@@ -63,7 +63,8 @@ fn coin(position: Vec3) -> impl Bundle {
             sprite: Some(COIN_SPRITE),
             color: COIN_COLOR,
             size: Vec2::splat(COIN_RADIUS * 2.0),
-            shadow_radius: COIN_RADIUS,
+            // The coin is 30 of its sprite's 64 pixels wide.
+            shadow_radius: COIN_RADIUS * 30.0 / 64.0,
         },
     )
 }

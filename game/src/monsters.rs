@@ -37,7 +37,8 @@ pub fn monster(position: Vec3) -> impl Bundle {
             color: MONSTER_COLOR,
             // The sprite is square.
             size: Vec2::splat(MONSTER_HEIGHT),
-            shadow_radius: MONSTER_RADIUS,
+            // The monster fills its sprite's full width.
+            shadow_radius: MONSTER_HEIGHT / 2.0,
         },
         Collider {
             radius: MONSTER_RADIUS,
