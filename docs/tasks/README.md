@@ -1,0 +1,38 @@
+# Tasks
+
+Work items that turn the [design](../gdd/README.md) into a game (see [ADR 0003](../adr/0003-tasks-in-repository.md)).
+
+## Status
+
+A task's folder is its status:
+
+| Folder | Status |
+|---|---|
+| [`todo/`](todo/) | Not finished |
+| [`done/`](done/) | Finished |
+
+Each task is worked on in its own feature branch. The branch existing is what shows a task is in progress, so there's no folder for that. The task file moves from `todo/` to `done/` with `git mv` on that branch, and it reaches `main` when the branch is merged.
+
+## New tasks
+
+Copy [`template.md`](template.md) to `todo/NNNN-short-title.md`, using the next free number across all three folders, and add it to its milestone below.
+
+## Milestones
+
+### Milestone 1: First playable
+
+Goal: the whole core loop works with placeholder graphics. Monsters attack, the player fights and collects gold, buys defenders, and eventually loses.
+
+- 0001 Project setup and scene
+- 0002 Billboard units with shadows
+- 0003 Collisions, knockback and hit flash
+- 0004 Monsters and waves
+- 0005 Castle health and game over
+- 0006 Player character and gold
+- 0007 Knights
+- 0008 Archers and projectiles
+- 0009 Shop buttons and rising prices
+
+### Milestone 2: Upgrades and automation
+
+Not broken down into tasks yet: collectors, castle upgrades (HP, thorns, unit upgrades, unlocks), and a price formula tuned in play.
