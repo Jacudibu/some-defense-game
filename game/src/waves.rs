@@ -2,22 +2,42 @@
 //!
 //! A new wave starts every [`WAVE_INTERVAL`], whether or not the last one is defeated.
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
-//! on a circle around the castle, outside of what the camera shows.
+//! just outside the edge of what the camera shows, so they walk into view right away.
 
 use std::time::Duration;
 
 use bevy::prelude::*;
 use rand::RngExt;
 
-use crate::{GameState, GameSystems, configure_game_systems, monsters::monster, random::GameRng};
+use crate::{
+    GameState, GameSystems, configure_game_systems,
+    monsters::monster,
+    random::GameRng,
+    scene::{MainCamera, visible_ground_half_size},
+};
 
 /// Time from the start of one wave to the start of the next.
 pub const WAVE_INTERVAL: Duration = Duration::from_secs(20);
 /// Time over which a wave's monsters appear.
 pub const SPAWN_DURATION: Duration = Duration::from_secs(5);
-/// Distance from the castle at which monsters appear. It's beyond the edge of the view,
-/// but still on the ground.
+/// The farthest from the castle that monsters appear. It's beyond the edge of any view, but
+/// still on the ground. Monsters appear this far away when the view is unknown, such as in
+/// tests without a camera.
 pub const SPAWN_DISTANCE: f32 = 35.0;
+/// How far beyond the edge of the view monsters appear, so that not even the top of their
+/// sprite shows when they do.
+pub const SPAWN_MARGIN: f32 = 2.0;
+
+/// How far from the castle a monster appears in `direction`: just beyond the view's edge.
+pub fn spawn_distance(direction: Vec3, visible_half_size: Option<Vec2>) -> f32 {
+    let Some(half_size) = visible_half_size else {
+        return SPAWN_DISTANCE;
+    };
+    // Where the direction leaves the visible rectangle: through a side or the top or bottom.
+    let to_side = half_size.x / direction.x.abs();
+    let to_top_or_bottom = half_size.y / direction.z.abs();
+    (to_side.min(to_top_or_bottom) + SPAWN_MARGIN).min(SPAWN_DISTANCE)
+}
 
 /// How many monsters wave `wave` brings. Waves start at 1.
 ///
@@ -98,10 +118,12 @@ fn spawn_monsters(
     time: Res<Time>,
     mut waves: ResMut<Waves>,
     mut rng: ResMut<GameRng>,
+    camera: Query<&Projection, With<MainCamera>>,
 ) {
     if waves.to_spawn == 0 {
         return;
     }
+    let visible = camera.single().ok().and_then(visible_ground_half_size);
     waves.spawn_timer.tick(time.delta());
     let count = waves
         .spawn_timer
@@ -109,7 +131,8 @@ fn spawn_monsters(
         .min(waves.to_spawn);
     for _ in 0..count {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
-        let position = Vec3::new(angle.cos(), 0.0, angle.sin()) * SPAWN_DISTANCE;
+        let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let position = direction * spawn_distance(direction, visible);
         commands.spawn(monster(position));
     }
     waves.to_spawn -= count;
@@ -181,6 +204,33 @@ mod tests {
         for wave in 1..20 {
             assert!(monsters_in_wave(wave + 1) > monsters_in_wave(wave));
         }
+    }
+
+    #[test]
+    fn monsters_appear_just_beyond_the_edge_of_the_view() {
+        let visible = Some(Vec2::new(25.0, 20.0));
+
+        assert_eq!(spawn_distance(Vec3::X, visible), 25.0 + SPAWN_MARGIN);
+        assert_eq!(spawn_distance(Vec3::NEG_Z, visible), 20.0 + SPAWN_MARGIN);
+        // Toward a corner, the edge is farther away, but never farther than the limit.
+        let corner = Vec3::new(25.0, 0.0, 20.0).normalize();
+        let distance = spawn_distance(corner, visible);
+        assert!((distance - (corner * 25.0 / corner.x).length() - SPAWN_MARGIN).abs() < 1e-3);
+        assert_eq!(
+            spawn_distance(corner, Some(Vec2::splat(40.0))),
+            SPAWN_DISTANCE
+        );
+    }
+
+    #[test]
+    fn without_a_camera_monsters_appear_at_the_largest_distance() {
+        assert_eq!(spawn_distance(Vec3::X, None), SPAWN_DISTANCE);
+    }
+
+    #[test]
+    fn an_unmeasured_view_is_unknown() {
+        let projection = Projection::from(OrthographicProjection::default_3d());
+        assert_eq!(visible_ground_half_size(&projection), None);
     }
 
     #[test]

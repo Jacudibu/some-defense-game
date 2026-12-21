@@ -64,6 +64,22 @@ fn spawn_camera(mut commands: Commands) {
     ));
 }
 
+/// Half the width and depth of the ground the camera shows, on the X and Z axes, or `None`
+/// if the camera hasn't measured the window yet.
+pub fn visible_ground_half_size(projection: &Projection) -> Option<Vec2> {
+    let Projection::Orthographic(projection) = projection else {
+        return None;
+    };
+    let size = projection.area.size();
+    // The view is never smaller than its minimum size, unless it hasn't been measured.
+    if size.x < VIEW_MIN_WIDTH - 0.01 && size.y < VIEW_MIN_HEIGHT - 0.01 {
+        return None;
+    }
+    // The camera looks down at an angle, so each unit of screen height covers more ground.
+    let depth = size.y / CAMERA_PITCH_DEGREES.to_radians().sin();
+    Some(Vec2::new(size.x, depth) / 2.0)
+}
+
 /// Places the camera south of the castle, looking north and down at it.
 fn camera_transform() -> Transform {
     let pitch = CAMERA_PITCH_DEGREES.to_radians();
