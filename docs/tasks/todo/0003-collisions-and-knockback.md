@@ -4,11 +4,11 @@
 The combat core: detect collisions between opposite sides, push both units apart, deal damage, and show it.
 
 ## Context
-[Combat](../../gdd/combat.md), [ADR 0002](../../adr/0002-circle-overlap-collisions.md).
+[Combat](../../gdd/combat.md), [ADR 0002](../../adr/0002-circle-overlap-collisions.md), [ADR 0005](../../adr/0005-collision-height.md).
 
 ## Scope
 ### Collision
-- [ ] Circle colliders with a radius per unit type
+- [ ] Upright cylinder colliders: a radius and a height per unit type
 - [ ] Sides: player and monster. Only units on opposite sides collide
 - [ ] Collision events that other systems can react to
 
@@ -23,5 +23,6 @@ The combat core: detect collisions between opposite sides, push both units apart
 
 ## Acceptance criteria
 - [ ] Tests: units on the same side never collide.
+- [ ] Tests: colliders whose circles overlap but whose height ranges don't, don't collide.
 - [ ] Tests: a collision knocks both units apart and damages the monster.
 - [ ] Tests: a recovering unit doesn't collide.
