@@ -1,12 +1,13 @@
 //! Movement on the ground plane.
 //!
 //! The game takes place on the XZ plane (see ADR 0004). A unit's [`Transform`] is its position
-//! in the world, and its Y stays at 0. Rendering lives on child entities
+//! in the world. Units on the ground keep Y at 0, and projectiles or flying units may use Y
+//! for their height. Rendering lives on child entities
 //! (see [`crate::billboard`]), so gameplay code only ever touches the unit entity itself.
 
 use bevy::prelude::*;
 
-/// Speed and direction in world units per second. Units move on the ground, so `y` is 0.
+/// Speed and direction in world units per second. For units on the ground, `y` is 0.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Deref, DerefMut)]
 pub struct Velocity(pub Vec3);
 

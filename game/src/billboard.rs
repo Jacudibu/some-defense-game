@@ -2,7 +2,8 @@
 //!
 //! Adding [`UnitAppearance`] to an entity gives it two children:
 //! - a [`Billboard`] quad that always faces the camera, standing on the unit's position,
-//! - a flat, round shadow on the ground beneath it.
+//! - a flat, round shadow on the ground beneath it, which stays on the ground even when
+//!   the unit is above it.
 //!
 //! All quads share one mesh, and all units of the same color share one material, so large
 //! swarms can be drawn in few batches. To switch to real sprites later, only the material
@@ -60,7 +61,10 @@ impl Plugin for BillboardPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, create_assets)
             .add_systems(Update, spawn_visuals)
-            .add_systems(PostUpdate, face_camera.before(TransformSystems::Propagate));
+            .add_systems(
+                PostUpdate,
+                (face_camera, keep_shadows_on_ground).before(TransformSystems::Propagate),
+            );
     }
 }
 
@@ -147,6 +151,18 @@ fn face_camera(
     }
 }
 
+/// Moves every shadow down to the ground, however high its unit is.
+fn keep_shadows_on_ground(
+    units: Query<&Transform, (With<UnitAppearance>, Without<Shadow>)>,
+    mut shadows: Query<(&mut Transform, &ChildOf), With<Shadow>>,
+) {
+    for (mut transform, child_of) in &mut shadows {
+        if let Ok(unit) = units.get(child_of.parent()) {
+            transform.translation.y = SHADOW_HEIGHT - unit.translation.y;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,7 +170,7 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .add_plugins((ScenePlugin, BillboardPlugin));
@@ -207,6 +223,29 @@ mod tests {
         for transform in billboards.iter(app.world()) {
             assert_eq!(transform.rotation, camera_rotation);
         }
+    }
+
+    #[test]
+    fn shadows_stay_on_the_ground_below_flying_units() {
+        let mut app = app();
+        let unit = app
+            .world_mut()
+            .spawn((Transform::from_xyz(2.0, 5.0, 3.0), appearance(Color::WHITE)))
+            .id();
+        app.update();
+        app.update();
+
+        let children = app.world().get::<Children>(unit).unwrap().to_vec();
+        let shadow = children
+            .into_iter()
+            .find(|&c| app.world().get::<Shadow>(c).is_some())
+            .unwrap();
+        let position = app
+            .world()
+            .get::<GlobalTransform>(shadow)
+            .unwrap()
+            .translation();
+        assert!((position - Vec3::new(2.0, SHADOW_HEIGHT, 3.0)).length() < 1e-5);
     }
 
     #[test]
