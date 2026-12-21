@@ -23,8 +23,9 @@ impl Plugin for GameOverPlugin {
     }
 }
 
-/// Removes everything left over from the last run when a new one starts.
-fn clear_last_run(mut commands: Commands, entities: Query<Entity, With<RunScoped>>) {
+/// Removes everything left over from the last run when a new one starts. Systems that set up
+/// a new run on [`OnEnter`]`(GameState::Playing)` run after it.
+pub fn clear_last_run(mut commands: Commands, entities: Query<Entity, With<RunScoped>>) {
     for entity in &entities {
         commands.entity(entity).despawn();
     }

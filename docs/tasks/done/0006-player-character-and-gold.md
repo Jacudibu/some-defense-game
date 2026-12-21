@@ -8,17 +8,17 @@ The player steers a character with WASD that fights like a knight and picks up t
 
 ## Scope
 ### Player character
-- [ ] WASD movement on the ground plane
-- [ ] Fights like a melee player unit: collides with monsters, knockback, recovery delay
+- [x] WASD movement on the ground plane
+- [x] Fights like a melee player unit: collides with monsters, knockback, recovery delay
 
 ### Gold
-- [ ] Monsters drop coins where they die. Coins never disappear
-- [ ] The player character picks up coins on contact, and they count immediately
-- [ ] Gold counter visible on screen
+- [x] Monsters drop coins where they die. Coins never disappear
+- [x] The player character picks up coins on contact, and they count immediately
+- [x] Gold counter visible on screen
 
 ## Out of scope
 - Collectors (milestone 2) and player skills.
 
 ## Acceptance criteria
-- [ ] Tests: a dead monster leaves a coin.
-- [ ] Tests: touching a coin removes it and increases gold.
+- [x] Tests: a dead monster leaves a coin.
+- [x] Tests: touching a coin removes it and increases gold.

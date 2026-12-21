@@ -9,8 +9,10 @@ pub mod castle;
 pub mod collision;
 pub mod combat;
 pub mod game_over;
+pub mod gold;
 pub mod monsters;
 pub mod movement;
+pub mod player;
 pub mod random;
 pub mod scene;
 pub mod waves;
@@ -31,6 +33,8 @@ impl Plugin for GamePlugin {
             waves::WavesPlugin,
             castle::CastlePlugin,
             game_over::GameOverPlugin,
+            player::PlayerPlugin,
+            gold::GoldPlugin,
         ));
     }
 }
@@ -87,4 +91,40 @@ pub(crate) fn configure_game_systems(app: &mut App) {
             .chain()
             .run_if(in_state(GameState::Playing)),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{monsters::Monster, random::GameRng};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    /// Runs the whole game without a window for a while, to catch problems that only show
+    /// up when all plugins work together, such as missing resources or conflicting systems.
+    #[test]
+    fn the_whole_game_runs_headless() {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(1))
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .add_plugins(GamePlugin);
+
+        // 30 seconds of game time: the first wave arrives and reaches the castle.
+        for _ in 0..600 {
+            app.update();
+        }
+
+        let monsters = app
+            .world_mut()
+            .query_filtered::<(), With<Monster>>()
+            .iter(app.world())
+            .count();
+        assert!(monsters > 0);
+    }
 }
