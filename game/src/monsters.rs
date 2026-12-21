@@ -19,6 +19,7 @@ pub const MONSTER_KNOCKBACK: f32 = 0.8;
 pub const MONSTER_RADIUS: f32 = 0.45;
 pub const MONSTER_HEIGHT: f32 = 1.2;
 const MONSTER_COLOR: Color = Color::srgb(0.85, 0.25, 0.20);
+const MONSTER_SPRITE: &str = "sprites/monster.png";
 
 /// Marks a monster.
 #[derive(Component, Debug, Default)]
@@ -32,8 +33,10 @@ pub fn monster(position: Vec3) -> impl Bundle {
         RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
+            sprite: Some(MONSTER_SPRITE),
             color: MONSTER_COLOR,
-            size: Vec2::new(MONSTER_RADIUS * 2.0, MONSTER_HEIGHT),
+            // The sprite is square.
+            size: Vec2::splat(MONSTER_HEIGHT),
             shadow_radius: MONSTER_RADIUS,
         },
         Collider {

@@ -1,19 +1,25 @@
-//! Units drawn as colored billboard quads with a circular shadow on the ground.
+//! Units drawn as billboard quads with a circular shadow on the ground. A quad shows the
+//! unit's sprite, or a plain color for units without one.
 //!
 //! Adding [`UnitAppearance`] to an entity gives it two children:
 //! - a [`Billboard`] quad that always faces the camera, standing on the unit's position,
 //! - a flat, round shadow on the ground beneath it, which stays on the ground even when
 //!   the unit is above it.
 //!
-//! All quads share one mesh, and all units of the same color share one material, so large
-//! swarms can be drawn in few batches. To switch to real sprites later, only the material
-//! needs a texture.
+//! All quads share one mesh, and all units with the same sprite and color share one
+//! material, so large swarms can be drawn in few batches. Sprites are pixel art, so they're
+//! loaded with nearest filtering to stay crisp. If a sprite can't be loaded, its units fall
+//! back to their color.
 //!
 //! Adding [`HitFlash`] to a unit makes its billboard flash white for a moment.
 
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy::{
+    asset::AssetLoadFailedEvent,
+    image::{ImageLoaderSettings, ImageSampler},
+    prelude::*,
+};
 
 use crate::{GameSystems, configure_game_systems, scene::MainCamera};
 
@@ -24,7 +30,9 @@ use crate::{GameSystems, configure_game_systems, scene::MainCamera};
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 #[require(Transform, Visibility)]
 pub struct UnitAppearance {
-    /// Placeholder color until the unit type has a sprite.
+    /// The sprite's path in the assets folder, if the unit type has one.
+    pub sprite: Option<&'static str>,
+    /// Shown instead of the sprite if there is none, or it can't be loaded.
     pub color: Color,
     /// Width and height of the quad, in world units.
     pub size: Vec2,
@@ -56,6 +64,16 @@ const HIT_FLASH_DURATION: std::time::Duration = std::time::Duration::from_millis
 /// Height of shadows above the ground, so that they don't flicker against it.
 const SHADOW_HEIGHT: f32 = 0.02;
 const SHADOW_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
+/// Sprites are tinted with this while they flash. Values far above 1 make even dark pixels
+/// show up as almost white.
+const SPRITE_FLASH_TINT: LinearRgba = LinearRgba::new(20.0, 20.0, 20.0, 1.0);
+
+/// Identifies a material that units share: their sprite, and their color in sRGBA bytes.
+type MaterialKey = (Option<&'static str>, [u8; 4]);
+
+fn material_key(appearance: &UnitAppearance) -> MaterialKey {
+    (appearance.sprite, appearance.color.to_srgba().to_u8_array())
+}
 
 /// Meshes and materials shared by all billboards and shadows.
 #[derive(Resource)]
@@ -66,10 +84,28 @@ struct BillboardAssets {
     /// A circle with radius 1, lying flat on the ground.
     shadow_mesh: Handle<Mesh>,
     shadow_material: Handle<StandardMaterial>,
-    /// Plain white, shown while a unit flashes.
+    /// Plain white, shown while a unit without a sprite flashes.
     flash_material: Handle<StandardMaterial>,
-    /// One material per color, keyed by the color's sRGBA bytes.
-    color_materials: HashMap<[u8; 4], Handle<StandardMaterial>>,
+    /// One material per combination of sprite and color.
+    unit_materials: HashMap<MaterialKey, Handle<StandardMaterial>>,
+    /// The sprite in white, shown while a unit with that sprite flashes.
+    sprite_flash_materials: HashMap<&'static str, Handle<StandardMaterial>>,
+    sprites: HashMap<&'static str, Handle<Image>>,
+}
+
+impl BillboardAssets {
+    /// The material a unit normally shows.
+    fn unit_material(&self, appearance: &UnitAppearance) -> Option<&Handle<StandardMaterial>> {
+        self.unit_materials.get(&material_key(appearance))
+    }
+
+    /// The material a unit shows while it flashes.
+    fn flash_material(&self, appearance: &UnitAppearance) -> &Handle<StandardMaterial> {
+        appearance
+            .sprite
+            .and_then(|sprite| self.sprite_flash_materials.get(sprite))
+            .unwrap_or(&self.flash_material)
+    }
 }
 
 pub struct BillboardPlugin;
@@ -79,6 +115,10 @@ impl Plugin for BillboardPlugin {
         configure_game_systems(app);
         app.add_systems(Startup, create_assets)
             .add_systems(Update, spawn_visuals)
+            .add_systems(
+                Update,
+                fall_back_to_colors.run_if(resource_exists::<Assets<Image>>),
+            )
             .add_systems(Update, flash_hit_units.in_set(GameSystems::Feedback))
             .add_systems(
                 PostUpdate,
@@ -111,8 +151,42 @@ fn create_assets(
             unlit: true,
             ..default()
         }),
-        color_materials: HashMap::new(),
+        unit_materials: HashMap::new(),
+        sprite_flash_materials: HashMap::new(),
+        sprites: HashMap::new(),
     });
+}
+
+/// Loads a sprite with nearest filtering, unless it's loaded already. Without image support,
+/// such as in headless tests, there are no sprites.
+fn load_sprite(
+    assets: &mut BillboardAssets,
+    server: Option<&AssetServer>,
+    images_supported: bool,
+    path: &'static str,
+) -> Option<Handle<Image>> {
+    if let Some(sprite) = assets.sprites.get(path) {
+        return Some(sprite.clone());
+    }
+    let server = server.filter(|_| images_supported)?;
+    let sprite = server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            settings.sampler = ImageSampler::nearest();
+        })
+        .load(path);
+    assets.sprites.insert(path, sprite.clone());
+    Some(sprite)
+}
+
+fn sprite_material(sprite: Handle<Image>, tint: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: tint,
+        base_color_texture: Some(sprite),
+        alpha_mode: AlphaMode::Mask(0.5),
+        unlit: true,
+        ..default()
+    }
 }
 
 /// Gives every newly added [`UnitAppearance`] its billboard and shadow.
@@ -120,24 +194,41 @@ fn spawn_visuals(
     mut commands: Commands,
     mut assets: ResMut<BillboardAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    server: Option<Res<AssetServer>>,
+    images: Option<Res<Assets<Image>>>,
     units: Query<(Entity, &UnitAppearance), Added<UnitAppearance>>,
 ) {
     for (unit, appearance) in &units {
-        let key = appearance.color.to_srgba().to_u8_array();
-        let material = assets
-            .color_materials
-            .entry(key)
-            .or_insert_with(|| {
-                materials.add(StandardMaterial {
-                    base_color: appearance.color,
-                    // Mask rather than Blend, so that sprites with transparent edges can be
-                    // used later without sorting problems.
-                    alpha_mode: AlphaMode::Mask(0.5),
-                    unlit: true,
-                    ..default()
-                })
-            })
-            .clone();
+        let material = match assets.unit_material(appearance) {
+            Some(material) => material.clone(),
+            None => {
+                let sprite = appearance.sprite.and_then(|path| {
+                    load_sprite(&mut assets, server.as_deref(), images.is_some(), path)
+                        .map(|sprite| (path, sprite))
+                });
+                let material = match sprite {
+                    Some((path, sprite)) => {
+                        let flash = materials
+                            .add(sprite_material(sprite.clone(), SPRITE_FLASH_TINT.into()));
+                        assets.sprite_flash_materials.insert(path, flash);
+                        // The sprite shows its own colors, so it isn't tinted.
+                        materials.add(sprite_material(sprite, Color::WHITE))
+                    }
+                    None => materials.add(StandardMaterial {
+                        base_color: appearance.color,
+                        // Mask rather than Blend, so that transparent sprite pixels don't
+                        // cause sorting problems.
+                        alpha_mode: AlphaMode::Mask(0.5),
+                        unlit: true,
+                        ..default()
+                    }),
+                };
+                assets
+                    .unit_materials
+                    .insert(material_key(appearance), material.clone());
+                material
+            }
+        };
 
         commands.entity(unit).with_children(|parent| {
             parent.spawn((
@@ -187,18 +278,61 @@ fn flash_hit_units(
     for (unit, mut flash, appearance, children) in &mut units {
         let finished = flash.0.tick(time.delta()).is_finished();
         let material = if finished {
-            let key = appearance.color.to_srgba().to_u8_array();
-            let Some(material) = assets.color_materials.get(&key) else {
+            let Some(material) = assets.unit_material(appearance) else {
                 continue;
             };
             commands.entity(unit).remove::<HitFlash>();
             material
         } else {
-            &assets.flash_material
+            assets.flash_material(appearance)
         };
         for child in children.iter() {
             if let Ok(mut billboard) = billboards.get_mut(child) {
                 billboard.0 = material.clone();
+            }
+        }
+    }
+}
+
+/// When a sprite can't be loaded, shows its units' colors instead, so they don't turn
+/// invisible.
+fn fall_back_to_colors(
+    mut failed: MessageReader<AssetLoadFailedEvent<Image>>,
+    assets: Option<Res<BillboardAssets>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(assets) = assets else {
+        failed.clear();
+        return;
+    };
+    for failure in failed.read() {
+        let Some((&path, _)) = assets
+            .sprites
+            .iter()
+            .find(|(_, sprite)| sprite.id() == failure.id)
+        else {
+            continue;
+        };
+        let affected = assets
+            .unit_materials
+            .iter()
+            .filter(|((sprite, _), _)| *sprite == Some(path))
+            .map(|((_, color), material)| {
+                (
+                    material,
+                    Color::srgba_u8(color[0], color[1], color[2], color[3]),
+                )
+            })
+            .chain(
+                assets
+                    .sprite_flash_materials
+                    .get(path)
+                    .map(|material| (material, Color::WHITE)),
+            );
+        for (material, color) in affected {
+            if let Some(mut material) = materials.get_mut(material) {
+                material.base_color_texture = None;
+                material.base_color = color;
             }
         }
     }
@@ -235,6 +369,7 @@ mod tests {
 
     fn appearance(color: Color) -> UnitAppearance {
         UnitAppearance {
+            sprite: None,
             color,
             size: Vec2::new(1.0, 1.5),
             shadow_radius: 0.4,
@@ -355,9 +490,110 @@ mod tests {
         assert_eq!(
             app.world()
                 .resource::<BillboardAssets>()
-                .color_materials
+                .unit_materials
                 .len(),
             2
         );
+    }
+
+    /// An app that loads images, from the game's assets folder.
+    fn app_with_images() -> App {
+        let mut app = app();
+        // Bevy's renderer registers the image loader once it knows the GPU. Without one, the
+        // test registers it.
+        app.add_plugins(bevy::image::ImagePlugin::default())
+            .register_asset_loader(bevy::image::ImageLoader::new(
+                bevy::image::CompressedImageFormats::NONE,
+            ));
+        app.update();
+        app
+    }
+
+    fn sprite_appearance(path: &'static str, color: Color) -> UnitAppearance {
+        UnitAppearance {
+            sprite: Some(path),
+            ..appearance(color)
+        }
+    }
+
+    fn material(app: &App, unit: Entity) -> &StandardMaterial {
+        let handle = billboard_material(app, unit);
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(&handle)
+            .unwrap()
+    }
+
+    /// Runs frames until `done`, giving the asset server time to load files.
+    fn update_until(app: &mut App, done: impl Fn(&App) -> bool) {
+        for _ in 0..500 {
+            app.update();
+            if done(app) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("timed out");
+    }
+
+    #[test]
+    fn sprites_load_with_nearest_filtering() {
+        let mut app = app_with_images();
+        let unit = app
+            .world_mut()
+            .spawn(sprite_appearance("sprites/monster.png", Color::BLACK))
+            .id();
+        app.update();
+
+        let sprite = material(&app, unit).base_color_texture.clone().unwrap();
+        assert_eq!(
+            material(&app, unit).base_color,
+            Color::WHITE,
+            "sprites aren't tinted"
+        );
+        update_until(&mut app, |app| {
+            app.world().resource::<Assets<Image>>().contains(&sprite)
+        });
+        let image = app
+            .world()
+            .resource::<Assets<Image>>()
+            .get(&sprite)
+            .unwrap();
+        assert_eq!(image.sampler, ImageSampler::nearest());
+    }
+
+    #[test]
+    fn units_with_a_missing_sprite_show_their_color() {
+        let mut app = app_with_images();
+        let red = Color::srgb(1.0, 0.0, 0.0);
+        let unit = app
+            .world_mut()
+            .spawn(sprite_appearance("sprites/missing.png", red))
+            .id();
+        app.update();
+        assert!(material(&app, unit).base_color_texture.is_some());
+
+        update_until(&mut app, |app| {
+            material(app, unit).base_color_texture.is_none()
+        });
+        assert_eq!(material(&app, unit).base_color, red);
+    }
+
+    #[test]
+    fn sprites_flash_with_their_own_shape() {
+        let mut app = app_with_images();
+        let unit = app
+            .world_mut()
+            .spawn(sprite_appearance("sprites/coin.png", Color::BLACK))
+            .id();
+        app.update();
+        let sprite = material(&app, unit).base_color_texture.clone();
+
+        app.world_mut().entity_mut(unit).insert(HitFlash::default());
+        app.update();
+
+        let flashing = material(&app, unit);
+        assert_eq!(flashing.base_color_texture, sprite);
+        assert_eq!(flashing.base_color, Color::from(SPRITE_FLASH_TINT));
     }
 }

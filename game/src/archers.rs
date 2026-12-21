@@ -89,6 +89,7 @@ pub fn archer(angle: f32, direction: f32) -> impl Bundle {
         RunScoped,
         Transform::from_translation(wall_position(angle)),
         UnitAppearance {
+            sprite: None,
             color: ARCHER_COLOR,
             size: Vec2::new(ARCHER_RADIUS * 2.0, ARCHER_HEIGHT),
             shadow_radius: ARCHER_RADIUS,
@@ -119,6 +120,7 @@ fn arrow(position: Vec3, velocity: Vec3) -> impl Bundle {
         Damage(ARROW_DAMAGE),
         KnockbackPower(ARROW_KNOCKBACK),
         UnitAppearance {
+            sprite: None,
             color: ARROW_COLOR,
             size: Vec2::new(0.15, 0.5),
             shadow_radius: 0.12,

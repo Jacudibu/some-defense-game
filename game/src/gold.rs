@@ -12,6 +12,7 @@ use crate::{
 pub const COIN_VALUE: u32 = 1;
 pub const COIN_RADIUS: f32 = 0.25;
 const COIN_COLOR: Color = Color::srgb(1.0, 0.80, 0.15);
+const COIN_SPRITE: &str = "sprites/coin.png";
 
 /// The player's gold.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,7 @@ fn coin(position: Vec3) -> impl Bundle {
         RunScoped,
         Transform::from_translation(position.with_y(0.0)),
         UnitAppearance {
+            sprite: Some(COIN_SPRITE),
             color: COIN_COLOR,
             size: Vec2::splat(COIN_RADIUS * 2.0),
             shadow_radius: COIN_RADIUS,

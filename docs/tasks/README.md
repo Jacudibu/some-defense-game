@@ -37,6 +37,7 @@ Goal: the whole core loop works with placeholder graphics. Monsters attack, the 
 ### Side quests
 
 - 0011 Sound effects
+- 0012 Monster and coin sprites
 
 ### Milestone 2: Upgrades and automation
 

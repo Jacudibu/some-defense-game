@@ -31,6 +31,7 @@ fn spawn_units(mut commands: Commands) {
         commands.spawn((
             Transform::from_translation(direction * distance),
             UnitAppearance {
+                sprite: None,
                 color: colors[i % colors.len()],
                 size: Vec2::new(height * 0.7, height),
                 shadow_radius: height * 0.35,

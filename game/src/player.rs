@@ -56,6 +56,7 @@ fn spawn_player(mut commands: Commands) {
         RunScoped,
         Transform::from_translation(START_POSITION),
         UnitAppearance {
+            sprite: None,
             color: PLAYER_COLOR,
             size: Vec2::new(PLAYER_RADIUS * 2.0, PLAYER_HEIGHT),
             shadow_radius: PLAYER_RADIUS,

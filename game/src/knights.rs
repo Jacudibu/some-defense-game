@@ -65,6 +65,7 @@ pub fn knight(position: Vec3) -> impl Bundle {
         RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
+            sprite: None,
             color: KNIGHT_COLOR,
             size: Vec2::new(KNIGHT_RADIUS * 2.0, KNIGHT_HEIGHT),
             shadow_radius: KNIGHT_RADIUS,
