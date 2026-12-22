@@ -16,7 +16,7 @@ This project is also a testbed: its purpose is to explore a workflow for buildin
 
 ## Core loop
 
-1. Attackers appear in waves, on a circle around the view, and move toward the castle.
+1. Attackers appear in waves, on a circle around the view (the first few waves start closer, at its edges), and move toward the castle.
 2. Defenders fight them automatically (see [Combat](combat.md)).
 3. Defeated attackers leave souls, which are collected and brought back to the castle (see [Economy](economy.md)).
 4. The player spends souls on more defenders and upgrades, at any time.
