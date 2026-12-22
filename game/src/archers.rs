@@ -111,7 +111,7 @@ pub fn random_archer(rng: &mut GameRng) -> impl Bundle + use<> {
     archer(angle, direction)
 }
 
-fn arrow(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
+pub fn arrow(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
     (
         Name::new("Arrow"),
         Arrow,
