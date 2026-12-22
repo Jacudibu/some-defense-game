@@ -18,7 +18,7 @@ use crate::{
     player::Player,
     random::GameRng,
     shop::Purchases,
-    tiers::CurrentTier,
+    tiers::{CurrentTier, MovedUp},
     upgrades::{Upgrade, level},
 };
 
@@ -54,6 +54,8 @@ const SWIRL_ANGLE: f32 = 2.5;
 const SWIRL_LIFT: f32 = 1.5;
 /// Time between two souls that are released together, so they form a stream.
 pub const RELEASE_INTERVAL: f32 = 0.06;
+/// When all souls are gathered at once, they take off in this many groups.
+const GATHER_GROUPS: usize = 12;
 const SOUL_COLOR: Color = Color::srgb(0.55, 0.95, 0.90);
 const SOUL_SPRITE: &str = "sprites/coin.png";
 
@@ -125,6 +127,7 @@ impl Plugin for SoulsPlugin {
                 Update,
                 (
                     drop_souls.in_set(GameSystems::Spawn),
+                    gather_souls.in_set(GameSystems::Steer),
                     (bounce_souls, swirl_souls).in_set(GameSystems::Move),
                     (pull_souls, pick_up_souls)
                         .chain()
@@ -253,6 +256,25 @@ pub fn pick_up_souls(
                     .insert(Swirling::new(transform.translation, 0.0));
             }
         }
+    }
+}
+
+/// When the castle moves up, all loose souls swirl to it, even ones that are still bouncing.
+fn gather_souls(
+    mut commands: Commands,
+    mut moved_up: MessageReader<MovedUp>,
+    souls: Query<(Entity, &Transform), With<Soul>>,
+) {
+    if moved_up.read().count() == 0 {
+        return;
+    }
+    for (index, (soul, transform)) in souls.iter().enumerate() {
+        // They take off a few at a time, but nobody has to wait long.
+        let delay = (index % GATHER_GROUPS) as f32 * RELEASE_INTERVAL;
+        commands
+            .entity(soul)
+            .remove::<(Soul, Bouncing)>()
+            .insert(Swirling::new(transform.translation, delay));
     }
 }
 
@@ -674,5 +696,30 @@ mod tests {
 
         let soul = souls(&mut app)[0];
         assert_eq!(soul.with_y(0.0), position);
+    }
+
+    #[test]
+    fn all_loose_souls_swirl_in_when_the_castle_moves_up() {
+        let mut app = app();
+        kill_monster_at(&mut app, Vec3::X * 20.0);
+        app.world_mut().write_message(MonsterKilled {
+            kind: None,
+            position: Vec3::Z * -15.0,
+            direction: Vec3::X,
+            souls: 30,
+            killer: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert!(bouncing(&mut app) > 0);
+        assert_eq!(souls(&mut app).len(), 31);
+
+        app.world_mut()
+            .write_message(MovedUp(crate::tiers::Tier::Tower));
+        app.update();
+        assert!(souls(&mut app).is_empty(), "nobody can pick them up");
+        for _ in 0..3 {
+            wait_for_arrival(&mut app);
+        }
+        assert_eq!(owned(&app), 31, "every soul counts once");
     }
 }

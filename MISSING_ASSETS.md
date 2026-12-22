@@ -33,3 +33,4 @@ Buildings are made of simple shapes for now, in `game/src/castle_models.rs`. All
 - [ ] A soul arriving at the castle: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now. Souls arriving in quick succession play it at rising pitches, up to about two and a half times as fast.
 - [ ] New wave: `sounds/wave.ogg`, silent for now. It plays when a wave is announced.
 - [ ] Castle hit: `sounds/castle_hit.ogg`, the hit sound for now
+- [ ] The castle moves up a tier: `sounds/tier_up.ogg`, silent for now. A second of silence comes first, then a shockwave, and the new building rises for about a second.

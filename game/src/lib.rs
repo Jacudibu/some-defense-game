@@ -103,8 +103,7 @@ pub struct Unit;
 pub struct RunScoped;
 
 /// Sets up [`GameState`] and the castle's tier, and orders the [`GameSystems`] sets, which only
-/// run while
-/// [`GameState::Playing`]. Every plugin that uses them calls this, so plugins also work on
+/// run while [`GameState::Playing`], and not while the castle is [moving up](tiers::MovingUp). Every plugin that uses them calls this, so plugins also work on
 /// their own, such as in tests.
 pub(crate) fn configure_game_systems(app: &mut App) {
     if !app.is_plugin_added::<StatesPlugin>() {
@@ -127,7 +126,8 @@ pub(crate) fn configure_game_systems(app: &mut App) {
             GameSystems::Feedback,
         )
             .chain()
-            .run_if(in_state(GameState::Playing)),
+            .run_if(in_state(GameState::Playing))
+            .run_if(not(tiers::holding_breath)),
     );
 }
 

@@ -28,7 +28,7 @@ use crate::{
     monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
-    tiers::{CurrentTier, TierDefinition, reset_tier},
+    tiers::{CurrentTier, MovedUp, TierDefinition, reset_tier},
     unit_info::Identity,
     upgrades::{Upgrade, level},
 };
@@ -47,6 +47,10 @@ pub const REPAIR_AMOUNT: f32 = 5.0;
 pub const MONSTER_CASTLE_DAMAGE: f32 = 1.0;
 /// How far the castle pushes a monster that runs into it, in world units.
 pub const CASTLE_KNOCKBACK: f32 = 4.0;
+/// How far the shockwave pushes monsters when the castle moves up, in world units.
+pub const SHOCKWAVE_KNOCKBACK: f32 = 9.0;
+/// How long the shockwave stuns monsters.
+pub const SHOCKWAVE_RECOVERY: Duration = Duration::from_millis(1500);
 /// How long a monster is stunned after bouncing off the castle. While stunned, it doesn't
 /// walk or collide, so it can't hit the castle twice in one bounce.
 pub const MONSTER_BOUNCE_RECOVERY: Duration = Duration::from_millis(400);
@@ -96,6 +100,7 @@ impl Plugin for CastlePlugin {
                         .after(GameSystems::Spawn)
                         .before(GameSystems::Steer),
                     update_health_bar,
+                    shockwave.in_set(GameSystems::Steer),
                     // After all movement, and before collisions, so that units are never
                     // seen inside the castle.
                     keep_friendly_units_outside
@@ -183,6 +188,24 @@ fn repair_with_purchases(mut bought: MessageReader<Bought>, mut castles: Query<&
     }
     for mut health in &mut castles {
         health.current = (health.current + repairs as f32 * REPAIR_AMOUNT).min(health.max);
+    }
+}
+
+/// When the castle moves up, every monster is thrown outward and stunned.
+fn shockwave(
+    mut commands: Commands,
+    mut moved_up: MessageReader<MovedUp>,
+    mut monsters: Query<(Entity, &Transform, &mut Knockback, Option<&MonsterKind>), With<Health>>,
+) {
+    if moved_up.read().count() == 0 {
+        return;
+    }
+    for (monster, transform, mut knockback, kind) in &mut monsters {
+        let outward = transform.translation.with_y(0.0).normalize_or(Vec3::X);
+        knockback.push(outward, SHOCKWAVE_KNOCKBACK * knockback_taken(kind));
+        commands
+            .entity(monster)
+            .insert(Recovering::for_duration(SHOCKWAVE_RECOVERY));
     }
 }
 
@@ -984,5 +1007,38 @@ mod tests {
         let bounced = ground_distance(&app, king) - start;
         assert!(bounced > 0.0);
         assert!(bounced < (ground_distance(&app, slime) - slime_start) / 2.0);
+    }
+
+    #[test]
+    fn moving_up_throws_attackers_outward_and_stuns_them() {
+        let mut app = app();
+        let monsters: Vec<Entity> = [
+            (MonsterKind::GreenSlime, Vec3::X * 6.0),
+            (MonsterKind::BlueSlime, Vec3::new(-8.0, 0.0, 12.0)),
+            (MonsterKind::SlimeKing, Vec3::Z * -10.0),
+        ]
+        .map(|(kind, position)| app.world_mut().spawn(monster(kind, position)).id())
+        .to_vec();
+        let distances = |app: &App| -> Vec<f32> {
+            let distance = |monster: &Entity| ground_distance(app, *monster);
+            monsters.iter().map(distance).collect()
+        };
+        let before = distances(&app);
+        let health = |app: &App| *app.world().get::<Health>(monsters[0]).unwrap();
+        let healthy = health(&app);
+
+        app.world_mut().write_message(MovedUp(Tier::Castle));
+        app.update();
+        for monster in &monsters {
+            assert!(app.world().get::<Recovering>(*monster).is_some());
+        }
+        for _ in 0..50 {
+            app.update();
+        }
+
+        for (after, before) in distances(&app).iter().zip(before) {
+            assert!(*after > before + 1.0, "{before} -> {after}");
+        }
+        assert_eq!(health(&app), healthy, "it doesn't hurt");
     }
 }

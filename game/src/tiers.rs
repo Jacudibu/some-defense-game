@@ -1,13 +1,20 @@
 //! The castle's tiers (see `docs/gdd/progression.md`). A run starts with a ritual circle, and
 //! the player buys the next tier in the shop, up to a proper castle.
 //!
+//! Moving up is a big moment: the game holds its breath, and nothing moves for [`HOLD`]. Then
+//! the new tier is there, and other modules react to [`MovedUp`] with a shockwave, a rising
+//! building and all loose souls swirling in.
+//!
 //! Everything that depends on the castle's size asks the [`CurrentTier`] for it.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use bevy::prelude::*;
 
 use crate::{GameState, GameSystems, combat::MonsterKilled, monster_kinds::MonsterKind};
+
+/// How long nothing moves when the castle moves up.
+pub const HOLD: Duration = Duration::from_secs(1);
 
 /// Everything that sets one tier apart from another.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +38,8 @@ pub struct TierDefinition {
     /// The boss that has to be defeated before it can be bought. Later tiers don't have one
     /// yet.
     pub boss: Option<MonsterKind>,
+    /// How the first wave after moving up to it is announced.
+    pub wave_title: &'static str,
 }
 
 pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
@@ -43,6 +52,7 @@ pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
     health: 20.0,
     price: 0,
     boss: None,
+    wave_title: "Something Is Going On in the Field",
 };
 
 pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
@@ -55,6 +65,7 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     health: 30.0,
     price: 60,
     boss: Some(MonsterKind::SlimeKing),
+    wave_title: "There's a Fence Now",
 };
 
 pub const TOWER: TierDefinition = TierDefinition {
@@ -67,6 +78,7 @@ pub const TOWER: TierDefinition = TierDefinition {
     health: 40.0,
     price: 150,
     boss: None,
+    wave_title: "They Can See It From the Village Now",
 };
 
 pub const CASTLE: TierDefinition = TierDefinition {
@@ -79,6 +91,7 @@ pub const CASTLE: TierDefinition = TierDefinition {
     health: 60.0,
     price: 400,
     boss: None,
+    wave_title: "It's Legally a Castle",
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -128,6 +141,29 @@ impl CurrentTier {
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct StartingTier(pub Tier);
 
+/// The castle is moving up to a new tier: which one, and how long nothing moves until then.
+#[derive(Resource, Debug, Default)]
+pub struct MovingUp(Option<(Tier, Timer)>);
+
+impl MovingUp {
+    pub fn start(&mut self, tier: Tier) {
+        self.0 = Some((tier, Timer::new(HOLD, TimerMode::Once)));
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+/// Whether everything stands still because the castle is moving up.
+pub fn holding_breath(moving_up: Res<MovingUp>) -> bool {
+    moving_up.is_active()
+}
+
+/// The castle just moved up to this tier.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MovedUp(pub Tier);
+
 /// The bosses that were defeated this run.
 #[derive(Resource, Debug, Default)]
 pub struct DefeatedBosses(HashSet<MonsterKind>);
@@ -151,19 +187,50 @@ impl Plugin for TiersPlugin {
         app.init_resource::<StartingTier>()
             .init_resource::<CurrentTier>()
             .init_resource::<DefeatedBosses>()
+            .init_resource::<MovingUp>()
             .add_message::<MonsterKilled>()
+            .add_message::<MovedUp>()
             .add_systems(OnEnter(GameState::Playing), (reset_tier, forget_bosses))
             .add_systems(
                 Update,
-                remember_defeated_bosses.after(GameSystems::ResolveCollisions),
+                (
+                    // Before everything else, so all systems see the new tier in the same
+                    // frame, which is also the first one that moves again.
+                    finish_moving_up
+                        .run_if(in_state(GameState::Playing))
+                        .before(GameSystems::Spawn),
+                    remember_defeated_bosses.after(GameSystems::ResolveCollisions),
+                ),
             );
     }
 }
 
 /// Every run starts over at the starting tier. Systems that need the tier on
 /// [`OnEnter`]`(GameState::Playing)` run after it.
-pub fn reset_tier(starting: Res<StartingTier>, mut current: ResMut<CurrentTier>) {
+pub fn reset_tier(
+    starting: Res<StartingTier>,
+    mut current: ResMut<CurrentTier>,
+    mut moving_up: ResMut<MovingUp>,
+) {
     current.0 = starting.0;
+    *moving_up = MovingUp::default();
+}
+
+/// Switches to the new tier once the hold is over.
+fn finish_moving_up(
+    time: Res<Time>,
+    mut moving_up: ResMut<MovingUp>,
+    mut current: ResMut<CurrentTier>,
+    mut moved_up: MessageWriter<MovedUp>,
+) {
+    let Some((tier, hold)) = &mut moving_up.bypass_change_detection().0 else {
+        return;
+    };
+    if hold.tick(time.delta()).is_finished() {
+        current.0 = *tier;
+        moved_up.write(MovedUp(*tier));
+        moving_up.0 = None;
+    }
 }
 
 fn forget_bosses(mut defeated: ResMut<DefeatedBosses>) {
@@ -234,5 +301,36 @@ mod tests {
             app.update();
         }
         assert!(!defeated(&app, MonsterKind::SlimeKing));
+    }
+
+    #[test]
+    fn nothing_moves_until_the_new_tier_is_there() {
+        use crate::movement::{MovementPlugin, Velocity};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, MovementPlugin))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(100),
+            ));
+        app.update();
+        let walker = app
+            .world_mut()
+            .spawn((Transform::default(), Velocity(Vec3::X)))
+            .id();
+        let walked = |app: &App| app.world().get::<Transform>(walker).unwrap().translation.x;
+
+        app.world_mut()
+            .resource_mut::<MovingUp>()
+            .start(Tier::Tower);
+        for _ in 0..9 {
+            app.update();
+        }
+        assert_eq!(walked(&app), 0.0);
+        assert_eq!(app.world().resource::<CurrentTier>().0, Tier::RitualCircle);
+
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(walked(&app) > 0.0);
+        assert_eq!(app.world().resource::<CurrentTier>().0, Tier::Tower);
     }
 }

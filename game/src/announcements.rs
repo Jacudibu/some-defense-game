@@ -1,6 +1,7 @@
 //! Announces every wave with a large title that fades in and out (see
-//! `docs/gdd/progression.md`). Waves that bring a new kind of monster have their own title,
-//! and all others draw a random one.
+//! `docs/gdd/progression.md`). Waves that bring a new kind of monster have their own title.
+//! The first other wave after the castle moved up gets a title about its new tier, and all
+//! others draw a random one.
 
 use std::time::Duration;
 
@@ -8,7 +9,10 @@ use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameState, GameSystems, configure_game_systems, monster_kinds::MonsterKind, random::GameRng,
+    GameState, GameSystems, configure_game_systems,
+    monster_kinds::MonsterKind,
+    random::GameRng,
+    tiers::{MovedUp, Tier},
     waves::Waves,
 };
 
@@ -47,6 +51,8 @@ pub struct Announcement(Timer);
 struct LastAnnounced {
     wave: u32,
     title: &'static str,
+    /// The tier the castle moved up to, until a wave mentions it.
+    new_tier: Option<Tier>,
 }
 
 pub struct AnnouncementsPlugin;
@@ -54,7 +60,8 @@ pub struct AnnouncementsPlugin;
 impl Plugin for AnnouncementsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
-        app.init_resource::<LastAnnounced>()
+        app.add_message::<MovedUp>()
+            .init_resource::<LastAnnounced>()
             .add_systems(OnEnter(GameState::Playing), forget_announcements)
             .add_systems(
                 Update,
@@ -65,15 +72,23 @@ impl Plugin for AnnouncementsPlugin {
     }
 }
 
-/// The title of wave `wave`: its own if it brings a new kind of monster, or else a random
-/// one other than `last`.
-fn wave_title(wave: u32, last: &str, rng: &mut GameRng) -> &'static str {
+/// The title of wave `wave`: its own if it brings a new kind of monster, or else the one of
+/// the `new_tier`, or else a random one other than `last`. Mentioning the new tier takes it.
+fn wave_title(
+    wave: u32,
+    last: &str,
+    new_tier: &mut Option<Tier>,
+    rng: &mut GameRng,
+) -> &'static str {
     let debut = MonsterKind::ALL
         .into_iter()
         .map(MonsterKind::definition)
         .find(|definition| definition.first_wave == wave);
     if let Some(definition) = debut {
         return definition.debut_title;
+    }
+    if let Some(tier) = new_tier.take() {
+        return tier.definition().wave_title;
     }
     let titles: Vec<&'static str> = TITLES
         .iter()
@@ -94,19 +109,22 @@ fn announce_waves(
     waves: Res<Waves>,
     mut last: ResMut<LastAnnounced>,
     mut rng: ResMut<GameRng>,
+    mut moved_up: MessageReader<MovedUp>,
     previous: Query<Entity, With<Announcement>>,
 ) {
+    if let Some(MovedUp(tier)) = moved_up.read().last() {
+        last.new_tier = Some(*tier);
+    }
     if waves.number == 0 || waves.number == last.wave {
         return;
     }
     for announcement in &previous {
         commands.entity(announcement).despawn();
     }
-    let title = wave_title(waves.number, last.title, &mut rng);
-    *last = LastAnnounced {
-        wave: waves.number,
-        title,
-    };
+    let last = &mut *last;
+    let title = wave_title(waves.number, last.title, &mut last.new_tier, &mut rng);
+    last.wave = waves.number;
+    last.title = title;
 
     // It starts out invisible and fades in.
     let line = |text: String, size: f32| {
@@ -213,7 +231,7 @@ mod tests {
         for kind in MonsterKind::ALL {
             let definition = kind.definition();
             assert_eq!(
-                wave_title(definition.first_wave, "", &mut rng),
+                wave_title(definition.first_wave, "", &mut None, &mut rng),
                 definition.debut_title
             );
             assert!(!TITLES.contains(&definition.debut_title));
@@ -225,7 +243,7 @@ mod tests {
         let mut rng = GameRng::seeded(1);
         let mut last = "";
         for wave in 1..500 {
-            let title = wave_title(wave, last, &mut rng);
+            let title = wave_title(wave, last, &mut None, &mut rng);
             assert_ne!(title, last, "wave {wave}");
             last = title;
         }
@@ -271,5 +289,31 @@ mod tests {
         app.update();
 
         assert_eq!(announced(&mut app)[0], "Wave 1");
+    }
+
+    #[test]
+    fn the_wave_after_moving_up_mentions_the_new_tier_once() {
+        let mut app = app();
+        run_for(&mut app, Duration::from_secs(1));
+        app.world_mut().write_message(MovedUp(Tier::Tower));
+
+        run_for(&mut app, WAVE_INTERVAL);
+        let title = Tier::Tower.definition().wave_title;
+        assert_eq!(announced(&mut app), ["Wave 2", title]);
+
+        run_for(&mut app, WAVE_INTERVAL * 2);
+        assert_eq!(announced(&mut app)[0], "Wave 4");
+        assert_ne!(announced(&mut app)[1], title);
+    }
+
+    #[test]
+    fn a_new_kind_goes_first_and_the_new_tier_waits() {
+        let mut rng = GameRng::seeded(1);
+        let mut new_tier = Some(Tier::Tower);
+        let debut = MonsterKind::RedSlime.definition();
+        let title = wave_title(debut.first_wave, "", &mut new_tier, &mut rng);
+        assert_eq!(title, debut.debut_title);
+        let title = wave_title(debut.first_wave + 1, title, &mut new_tier, &mut rng);
+        assert_eq!(title, Tier::Tower.definition().wave_title);
     }
 }

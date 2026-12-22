@@ -26,7 +26,7 @@ use crate::{
     random::GameRng,
     skeleton_archers::random_skeleton_archer,
     souls::Souls,
-    tiers::{CurrentTier, DefeatedBosses, Tier},
+    tiers::{CurrentTier, DefeatedBosses, MovingUp, Tier},
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -269,11 +269,16 @@ fn buy(
     mut rng: ResMut<GameRng>,
     castles: Query<&CastleHealth>,
     mut bought: MessageWriter<Bought>,
-    mut tier: ResMut<CurrentTier>,
+    tier: Res<CurrentTier>,
+    mut moving_up: ResMut<MovingUp>,
     defeated: Res<DefeatedBosses>,
 ) {
     let castle_repairable = can_repair(&castles);
     for Purchase(item) in requests.read().copied() {
+        if moving_up.is_active() {
+            // The game holds its breath. Nothing else can be bought until it's over.
+            break;
+        }
         let Some(price) = current_price(item, &purchases, *tier) else {
             continue;
         };
@@ -289,7 +294,7 @@ fn buy(
         if item == ShopItem::NextTier
             && let Some(next) = tier.0.next()
         {
-            tier.0 = next;
+            moving_up.start(next);
         }
         let ShopItem::Unit(kind) = item else {
             continue;
@@ -478,10 +483,25 @@ fn update_shop_buttons(
 mod tests {
     use super::*;
     use crate::{
-        death_knights::DeathKnight, game_over::GameOverPlugin, monster_kinds::MonsterKind,
-        skeleton_archers::SkeletonArcher, souls::SoulsPlugin, tiers::StartingTier,
+        death_knights::DeathKnight,
+        game_over::GameOverPlugin,
+        monster_kinds::MonsterKind,
+        skeleton_archers::SkeletonArcher,
+        souls::SoulsPlugin,
+        tiers::{HOLD, StartingTier},
         waves::WavesPlugin,
     };
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    const FRAME: Duration = Duration::from_millis(100);
+
+    /// Waits until the castle has moved up.
+    fn wait_for_tier(app: &mut App) {
+        for _ in 0..=HOLD.div_duration_f32(FRAME).ceil() as u32 {
+            app.update();
+        }
+    }
 
     /// With everything unlocked.
     fn app() -> App {
@@ -493,7 +513,8 @@ mod tests {
         app.insert_resource(StartingTier(tier))
             .insert_resource(GameRng::seeded(9))
             .add_plugins((MinimalPlugins, SoulsPlugin, ShopPlugin))
-            .init_resource::<ButtonInput<KeyCode>>();
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
         app.update();
         app
     }
@@ -760,7 +781,9 @@ mod tests {
             assert!(!disabled);
 
             request(&mut app, ShopItem::NextTier);
-            app.update();
+            // A second click while the castle moves up is ignored.
+            request(&mut app, ShopItem::NextTier);
+            wait_for_tier(&mut app);
 
             assert_eq!(app.world().resource::<CurrentTier>().0, *tier);
             assert_eq!(souls(&app), before - definition.price);
@@ -855,6 +878,7 @@ mod tests {
         app.update();
         assert!(!button_text(&mut app, ShopItem::NextTier).1);
         request(&mut app, ShopItem::NextTier);
+        wait_for_tier(&mut app);
         assert_eq!(
             app.world().resource::<CurrentTier>().0,
             Tier::FortifiedCircle

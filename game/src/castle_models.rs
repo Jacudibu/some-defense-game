@@ -4,17 +4,20 @@
 //! The model is a child of the castle and has all its shapes as children, so it can shake
 //! without moving the castle itself. It flashes and shakes when the castle is hit, glows when
 //! souls arrive, and its candles go out one by one as the castle loses health.
+//!
+//! When the castle moves up, all candles go out for a moment. Then a shockwave rolls over the
+//! plain, and the new parts of the building rise out of the ground.
 
 use std::{f32::consts::TAU, time::Duration};
 
 use bevy::prelude::*;
 
 use crate::{
-    GameSystems,
+    GameSystems, RunScoped,
     castle::{Castle, CastleHealth},
     configure_game_systems,
     souls::SoulArrived,
-    tiers::{CASTLE, CurrentTier, FORTIFIED_CIRCLE, RITUAL_CIRCLE, TOWER, Tier},
+    tiers::{CASTLE, CurrentTier, FORTIFIED_CIRCLE, MovedUp, MovingUp, RITUAL_CIRCLE, TOWER, Tier},
 };
 
 /// How long the castle shakes after a hit.
@@ -46,6 +49,16 @@ const SCORCHED_HEIGHT: f32 = 0.006;
 const CHALK_HEIGHT: f32 = 0.012;
 const CHALK_WIDTH: f32 = 0.12;
 
+/// How long new parts of the building take to rise out of the ground.
+const RISE_DURATION: Duration = Duration::from_millis(900);
+/// How far below their place new parts start. That's deeper than any building is tall.
+const RISE_DEPTH: f32 = 5.5;
+/// The shockwave is a flat ring that grows to this radius over this time.
+const SHOCKWAVE_RADIUS: f32 = 60.0;
+const SHOCKWAVE_DURATION: Duration = Duration::from_millis(900);
+const SHOCKWAVE_HEIGHT: f32 = 0.03;
+const SHOCKWAVE_COLOR: Color = Color::srgba(0.55, 0.95, 0.90, 0.7);
+
 /// The visible castle, which all its shapes are children of.
 #[derive(Component)]
 #[require(Transform, Visibility)]
@@ -59,6 +72,17 @@ struct CastlePart(Handle<StandardMaterial>);
 #[derive(Component, Debug, Clone, Copy)]
 #[require(Visibility)]
 pub struct Flame(pub usize);
+
+/// A new part of the building that is still rising to its place at height `to`.
+#[derive(Component)]
+struct Rising {
+    to: f32,
+    timer: Timer,
+}
+
+/// The visible ring of the shockwave.
+#[derive(Component)]
+struct ShockwaveRing(Timer);
 
 /// The castle was just hit and is flashing and shaking.
 #[derive(Component, Debug, Clone)]
@@ -105,6 +129,7 @@ impl Plugin for CastleModelsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<SoulArrived>()
+            .add_message::<MovedUp>()
             .add_systems(Startup, create_materials)
             .add_systems(
                 Update,
@@ -112,10 +137,17 @@ impl Plugin for CastleModelsPlugin {
                 // still finish on the game over screen.
                 (
                     build_model.run_if(resource_changed::<CurrentTier>),
+                    raise_new_parts,
                     show_castle_hits,
                     light_candles,
                     glow_with_souls,
                 )
+                    .chain()
+                    .after(GameSystems::ResolveCollisions),
+            )
+            .add_systems(
+                Update,
+                (start_shockwave_ring, grow_shockwave_ring)
                     .chain()
                     .after(GameSystems::ResolveCollisions),
             );
@@ -159,16 +191,24 @@ struct Builder<'a, 'w> {
     model: &'a mut ChildSpawnerCommands<'w>,
     meshes: &'a mut Assets<Mesh>,
     materials: &'a CastleMaterials,
+    /// Whether the parts being added are new and still have to rise.
+    rising: bool,
 }
 
 impl Builder<'_, '_> {
     fn part(&mut self, mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, at: Transform) {
-        self.model.spawn((
+        let mut part = self.model.spawn((
             CastlePart(material.clone()),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
             at,
         ));
+        if self.rising {
+            part.insert(Rising {
+                to: at.translation.y,
+                timer: Timer::new(RISE_DURATION, TimerMode::Once),
+            });
+        }
     }
 
     /// Chalk lines on scorched ground, with candles around them and a few skulls.
@@ -292,15 +332,18 @@ impl Builder<'_, '_> {
     }
 }
 
-/// Builds the model of the current tier, in place of the last one.
+/// Builds the model of the current tier, in place of the last one. If the castle just moved
+/// up, whatever the new tier adds rises out of the ground.
 fn build_model(
     mut commands: Commands,
     tier: Res<CurrentTier>,
     materials: Res<CastleMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut moved_up: MessageReader<MovedUp>,
     castles: Query<Entity, With<Castle>>,
     models: Query<Entity, With<CastleModel>>,
 ) {
+    let moved_up = moved_up.read().count() > 0;
     for model in &models {
         commands.entity(model).despawn();
     }
@@ -313,20 +356,90 @@ fn build_model(
                         model,
                         meshes: &mut meshes,
                         materials: &materials,
+                        rising: false,
                     };
                     if tier.0 == Tier::Castle {
+                        builder.rising = moved_up;
                         builder.castle();
                         return;
                     }
                     builder.ritual_circle();
                     if tier.0 >= Tier::FortifiedCircle {
+                        builder.rising = moved_up && tier.0 == Tier::FortifiedCircle;
                         builder.fortifications();
                     }
                     if tier.0 >= Tier::Tower {
+                        builder.rising = moved_up;
                         builder.tower();
                     }
                 });
         });
+    }
+}
+
+/// Moves new parts of the building up out of the ground, quickly at first and then slower.
+fn raise_new_parts(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut parts: Query<(Entity, &mut Transform, &mut Rising)>,
+) {
+    for (part, mut transform, mut rising) in &mut parts {
+        rising.timer.tick(time.delta());
+        let left = 1.0 - rising.timer.fraction();
+        transform.translation.y = rising.to - RISE_DEPTH * left * left;
+        if rising.timer.is_finished() {
+            commands.entity(part).remove::<Rising>();
+        }
+    }
+}
+
+fn start_shockwave_ring(
+    mut commands: Commands,
+    mut moved_up: MessageReader<MovedUp>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if moved_up.read().count() == 0 {
+        return;
+    }
+    commands.spawn((
+        Name::new("Shockwave"),
+        ShockwaveRing(Timer::new(SHOCKWAVE_DURATION, TimerMode::Once)),
+        RunScoped,
+        Mesh3d(meshes.add(Annulus::new(0.88, 1.0).mesh().resolution(96))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: SHOCKWAVE_COLOR,
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        })),
+        lying(SHOCKWAVE_HEIGHT).with_scale(Vec3::splat(RITUAL_CIRCLE.radius)),
+    ));
+}
+
+/// The ring grows and fades out.
+fn grow_shockwave_ring(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut rings: Query<(
+        Entity,
+        &mut ShockwaveRing,
+        &mut Transform,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    for (entity, mut ring, mut transform, material) in &mut rings {
+        if ring.0.tick(time.delta()).is_finished() {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let progress = ring.0.fraction();
+        transform.scale = Vec3::splat(RITUAL_CIRCLE.radius.lerp(SHOCKWAVE_RADIUS, progress));
+        if let Some(mut material) = materials.get_mut(&material.0) {
+            let alpha = SHOCKWAVE_COLOR.alpha() * (1.0 - progress);
+            material.base_color.set_alpha(alpha);
+        }
     }
 }
 
@@ -371,12 +484,21 @@ fn burning_candles(health: &CastleHealth) -> usize {
     (health.current / health.max * CANDLE_COUNT as f32).ceil() as usize
 }
 
-/// Puts out candles as the castle loses health, and lights them again when it's healed.
-fn light_candles(castles: Query<&CastleHealth>, mut flames: Query<(&Flame, &mut Visibility)>) {
+/// Puts out candles as the castle loses health, and lights them again when it's healed. While
+/// the castle moves up, they're all out.
+fn light_candles(
+    castles: Query<&CastleHealth>,
+    moving_up: Res<MovingUp>,
+    mut flames: Query<(&Flame, &mut Visibility)>,
+) {
     let Ok(health) = castles.single() else {
         return;
     };
-    let burning = burning_candles(health);
+    let burning = if moving_up.is_active() {
+        0
+    } else {
+        burning_candles(health)
+    };
     for (flame, mut visibility) in &mut flames {
         visibility.set_if_neq(if flame.0 < burning {
             Visibility::Inherited
@@ -549,5 +671,42 @@ mod tests {
             .count();
         assert_eq!(models, 1);
         assert_eq!(burning(&mut app), 0, "the castle has no candles");
+    }
+
+    #[test]
+    fn moving_up_puts_the_candles_out_and_raises_the_new_building() {
+        let mut app = app(Tier::RitualCircle);
+        app.world_mut()
+            .resource_mut::<MovingUp>()
+            .start(Tier::FortifiedCircle);
+        app.update();
+        assert_eq!(burning(&mut app), 0);
+
+        let rising = |app: &mut App| {
+            app.world_mut()
+                .query::<(&Rising, &Transform)>()
+                .iter(app.world())
+                .map(|(rising, transform)| rising.to - transform.translation.y)
+                .collect::<Vec<_>>()
+        };
+        // It might take a frame more or less until the hold is over.
+        while app.world().resource::<MovingUp>().is_active() {
+            app.update();
+        }
+        assert_eq!(burning(&mut app), CANDLE_COUNT);
+        let below = rising(&mut app);
+        assert!(!below.is_empty());
+        assert!(below.iter().all(|below| *below > 4.0), "{below:?}");
+
+        for _ in 0..50 {
+            app.update();
+        }
+        assert!(rising(&mut app).is_empty(), "everything is in its place");
+        let rings = app
+            .world_mut()
+            .query::<&ShockwaveRing>()
+            .iter(app.world())
+            .count();
+        assert_eq!(rings, 0, "the shockwave is gone");
     }
 }
