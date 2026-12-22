@@ -15,7 +15,7 @@ Combat is based entirely on collisions. There are no attack animations: units fi
 
 ## Monster kinds
 
-Monsters come in kinds. Every kind behaves the same: it walks straight to the castle and fights by running into things. Kinds differ only in their stats and look: HP, souls left, speed, knockback, size, sprite and color. Tougher kinds only join in from a later wave; until then, a wave's monsters are picked at random from the kinds already unlocked.
+Monsters come in kinds. Every kind behaves the same: it walks straight to the castle and fights by running into things. Kinds differ only in their stats and look: HP, souls left, speed, knockback, size, sprite and color. Tougher kinds only join in from a later wave, and some wait until the castle has annoyed them (see [Progression](progression.md#who-attacks-when)).
 
 | Kind | HP | Souls | First wave |
 |---|---|---|---|
@@ -23,14 +23,14 @@ Monsters come in kinds. Every kind behaves the same: it walks straight to the ca
 | Red slime | 5 | 2 | 3 |
 | Blue slime | 7 | 3 | 6 |
 | Slime King (boss) | 120 | 40 | 8, once |
+| Villager | 10 | 3 | 2 after the fence |
 
-All slimes share one white sprite, tinted with their color, and the same speed, knockback and size.
+All slimes share one white sprite, tinted with their color, and the same speed, knockback and size. Villagers are a little faster and harder to push around, and come in smaller groups.
 
 ### Planned kinds
 
 Later kinds also differ in behavior:
 
-- **Villager:** sturdier than a slime, and comes in crowds. No behavior of their own.
 - **Shieldbearer:** blocks thrown bones, so ghouls have to deal with it.
 - **Bard:** speeds up the attackers around it.
 - **Battering ram:** barely gets knocked back.

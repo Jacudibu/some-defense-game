@@ -66,7 +66,8 @@ pub fn spawn_distance(
     (distance + SPAWN_MARGIN.max(height)).min(SPAWN_DISTANCE)
 }
 
-/// How many monsters wave `wave` brings. Waves start at 1.
+/// How many monsters wave `wave` brings, before its group's size is taken into account. Waves
+/// start at 1.
 ///
 /// The first waves are small, so the player has time to collect souls and buy defenders.
 /// The quadratic part makes later waves grow faster and faster.
@@ -182,7 +183,8 @@ impl Waves {
         self.number += 1;
         self.group = self.random_group(rng);
         self.next_wave.set_duration(self.time_after(self.number));
-        self.to_spawn += monsters_in_wave(self.number);
+        let size = monsters_in_wave(self.number) as f32 * self.group.size;
+        self.to_spawn += (size.round() as u32).max(1);
         let bosses: Vec<_> = self.bosses(self.number).collect();
         self.bosses.extend(bosses);
         self.spawn_timer = Timer::new(SPAWN_DURATION / self.to_spawn, TimerMode::Repeating);
@@ -549,5 +551,23 @@ mod tests {
         app.insert_resource(crate::tiers::StartingTier(Tier::Castle));
         app.update();
         assert_eq!(app.world().resource::<Waves>().reached, [0; 4]);
+    }
+
+    #[test]
+    fn villagers_only_come_after_the_fence() {
+        // The fence was built in wave 11, and the wave after that announces it.
+        for (number, arrived) in [(12, false), (13, true), (14, true)] {
+            let waves = Waves::at(number, &[0, 11]);
+            assert_eq!(waves.has_arrived(MonsterKind::Villager), arrived);
+        }
+        assert_eq!(Waves::at(100, &[0]).arrival(MonsterKind::Villager), None);
+
+        let mut rng = GameRng::seeded(2);
+        for _ in 0..50 {
+            let first = Waves::at(13, &[0, 11]).random_group(&mut rng);
+            assert!(first.contains(MonsterKind::Villager), "their first wave");
+            let without_fence = Waves::at(13, &[0]).random_group(&mut rng);
+            assert_eq!(without_fence, &SLIMES_ONLY);
+        }
     }
 }

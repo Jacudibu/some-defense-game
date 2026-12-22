@@ -37,7 +37,7 @@ Beating a tier's boss **unlocks** the next tier, and the player then **buys it w
 2. All loose souls get pulled in.
 3. A shockwave throws every attacker outward.
 4. The new building rises while the camera zooms out.
-5. The next wave announcement reacts: "Wave 12: They Can See It From The Village Now".
+5. The next wave announcement reacts: "Wave 12: There's a Fence Now".
 
 The shockwave makes it worth saving for an emergency.
 

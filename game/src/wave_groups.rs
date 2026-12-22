@@ -11,6 +11,9 @@ pub struct WaveGroup {
     /// Who's in it, and how common they are compared to the others. The group only comes once
     /// the first kind has arrived. The others join in once they have, too.
     pub members: &'static [(MonsterKind, u32)],
+    /// How big its waves are compared to a wave of slimes, so that tougher attackers come in
+    /// smaller numbers.
+    pub size: f32,
     /// Titles for its waves, on top of [`ANY_GROUP_TITLES`].
     pub titles: &'static [&'static str],
 }
@@ -45,6 +48,7 @@ pub const SLIMES_ONLY: WaveGroup = WaveGroup {
         (MonsterKind::RedSlime, 1),
         (MonsterKind::BlueSlime, 1),
     ],
+    size: 1.0,
     titles: &[
         "The Pond Must Be Empty by Now",
         "A Damp Surprise",
@@ -56,8 +60,38 @@ pub const SLIMES_ONLY: WaveGroup = WaveGroup {
     ],
 };
 
+pub const VILLAGERS_ONLY: WaveGroup = WaveGroup {
+    members: &[(MonsterKind::Villager, 1)],
+    size: 0.6,
+    titles: &[
+        "The Farmers' Union",
+        "A Strongly Worded Mob",
+        "The Neighborhood Watch",
+        "Pitchforks Were on Sale",
+        "This Used to Be a Nice Field",
+        "Choir Practice Is Cancelled",
+        "They Voted on This",
+    ],
+};
+
+pub const VILLAGERS_AND_SLIMES: WaveGroup = WaveGroup {
+    members: &[
+        (MonsterKind::Villager, 3),
+        (MonsterKind::GreenSlime, 1),
+        (MonsterKind::RedSlime, 1),
+        (MonsterKind::BlueSlime, 1),
+    ],
+    size: 0.8,
+    titles: &[
+        "An Unlikely Alliance",
+        "United by Dislike of You",
+        "The Farmers Took a Shortcut Through the Swamp",
+        "Everybody Hates the Circle",
+    ],
+};
+
 /// Every group there is.
-pub const GROUPS: &[&WaveGroup] = &[&SLIMES_ONLY];
+pub const GROUPS: &[&WaveGroup] = &[&SLIMES_ONLY, &VILLAGERS_ONLY, &VILLAGERS_AND_SLIMES];
 
 /// Titles that fit everyone.
 pub const ANY_GROUP_TITLES: &[&str] = &[
@@ -92,6 +126,7 @@ mod tests {
                 (MonsterKind::RedSlime, 1),
                 (MonsterKind::BlueSlime, 100),
             ],
+            size: 1.0,
             titles: &[],
         };
         let mut rng = GameRng::seeded(5);

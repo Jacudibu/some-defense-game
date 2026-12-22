@@ -29,11 +29,10 @@ pub fn monster(kind: MonsterKind, position: Vec3) -> impl Bundle {
         RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
-            sprite: Some(definition.sprite),
+            sprite: definition.sprite,
             color: definition.color,
-            // Slime sprites are square, and the slime fills their full width.
-            size: Vec2::splat(definition.height),
-            shadow_radius: definition.height / 2.0,
+            size: Vec2::new(definition.width, definition.height),
+            shadow_radius: definition.width / 2.0,
         },
         Collider {
             radius: definition.radius,

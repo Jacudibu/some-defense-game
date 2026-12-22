@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    identities::{IdentityPool, SLIME_KING, SLIMES},
+    identities::{HUMANS, IdentityPool, SLIME_KING, SLIMES},
     tiers::Tier,
 };
 
@@ -17,7 +17,8 @@ pub struct MonsterDefinition {
     /// The names, ages and biographies its units can have.
     pub identities: &'static IdentityPool,
     /// The sprite's path in the assets folder. White and grey parts are tinted with `color`.
-    pub sprite: &'static str,
+    /// Without a sprite, it's a plain shape in that color.
+    pub sprite: Option<&'static str>,
     pub color: Color,
     pub health: f32,
     /// How many souls it drops when it dies.
@@ -32,6 +33,8 @@ pub struct MonsterDefinition {
     pub radius: f32,
     /// Height, in world units. The sprite is drawn this tall.
     pub height: f32,
+    /// How wide the sprite is drawn, in world units.
+    pub width: f32,
     /// The castle tier that annoys it. It never arrives before the castle has reached it.
     pub annoyed_by: Tier,
     /// The first wave it can appear in, counted from when the castle reached that tier. For the
@@ -52,7 +55,7 @@ const SLIME_HEIGHT: f32 = 1.2;
 pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     name: "Green slime",
     identities: &SLIMES,
-    sprite: SLIME_SPRITE,
+    sprite: Some(SLIME_SPRITE),
     color: Color::srgb(0.35, 0.75, 0.25),
     health: 3.0,
     souls: 1,
@@ -61,6 +64,7 @@ pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     knockback_taken: 1.0,
     radius: SLIME_RADIUS,
     height: SLIME_HEIGHT,
+    width: SLIME_HEIGHT,
     annoyed_by: Tier::RitualCircle,
     first_wave: 1,
     debut_title: "Something Green This Way Comes",
@@ -99,10 +103,31 @@ pub const THE_SLIME_KING: MonsterDefinition = MonsterDefinition {
     knockback_taken: 0.25,
     radius: 1.7,
     height: 4.5,
+    width: 4.5,
     first_wave: 8,
     debut_title: "It Turns Out They Have a King",
     boss: true,
     ..GREEN_SLIME
+};
+
+/// The first humans. They saw the fence, and they have opinions about it.
+pub const VILLAGER: MonsterDefinition = MonsterDefinition {
+    name: "Villager",
+    identities: &HUMANS,
+    sprite: None,
+    color: Color::srgb(0.85, 0.55, 0.25),
+    health: 10.0,
+    souls: 3,
+    speed: 1.1,
+    knockback: 1.0,
+    knockback_taken: 0.7,
+    radius: 0.4,
+    height: 1.6,
+    width: 0.8,
+    annoyed_by: Tier::FortifiedCircle,
+    first_wave: 2,
+    debut_title: "They Can See It From the Village Now",
+    boss: false,
 };
 
 /// A kind of monster. Every monster carries its kind as a component.
@@ -112,14 +137,16 @@ pub enum MonsterKind {
     RedSlime,
     BlueSlime,
     SlimeKing,
+    Villager,
 }
 
 impl MonsterKind {
-    pub const ALL: [MonsterKind; 4] = [
+    pub const ALL: [MonsterKind; 5] = [
         MonsterKind::GreenSlime,
         MonsterKind::RedSlime,
         MonsterKind::BlueSlime,
         MonsterKind::SlimeKing,
+        MonsterKind::Villager,
     ];
 
     pub fn definition(self) -> &'static MonsterDefinition {
@@ -128,6 +155,7 @@ impl MonsterKind {
             MonsterKind::GreenSlime => &GREEN_SLIME,
             MonsterKind::BlueSlime => &BLUE_SLIME,
             MonsterKind::SlimeKing => &THE_SLIME_KING,
+            MonsterKind::Villager => &VILLAGER,
         }
     }
 }
@@ -138,7 +166,7 @@ mod tests {
 
     #[test]
     fn slimes_get_tougher_and_richer() {
-        let [green, red, blue, _] = MonsterKind::ALL.map(MonsterKind::definition);
+        let [green, red, blue, ..] = MonsterKind::ALL.map(MonsterKind::definition);
         assert_eq!((green.health, green.souls), (3.0, 1));
         assert_eq!((red.health, red.souls), (5.0, 2));
         assert_eq!((blue.health, blue.souls), (7.0, 3));
