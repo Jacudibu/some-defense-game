@@ -27,7 +27,7 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 | Skeleton archer | Fire rate, damage |
 | Ghost | Movement speed, inventory size |
 
-The castle can also be **repaired**: each repair heals some HP, up to its maximum. Repairs get more expensive like everything else, and can't be bought while the castle is at full health.
+The castle can also be **repaired**: each repair heals some HP, up to its maximum. Each repair costs only one soul more than the last, so they stay affordable in long runs. They can't be bought while the castle is at full health.
 
 Planned for later:
 
@@ -38,7 +38,7 @@ Planned for later:
 
 ### Prices
 
-Every purchase makes the next one of the same kind more expensive. Prices rise **a bit faster than linearly**. We haven't picked a formula yet.
+Every purchase makes the next one of the same kind more expensive. Prices rise **a bit faster than linearly**. Repairs are the exception, see above. We haven't picked a formula yet.
 
 ## Collecting souls
 

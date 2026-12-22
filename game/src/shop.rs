@@ -102,6 +102,9 @@ impl UnitKind {
 
 /// The price of the first castle repair.
 pub const REPAIR_BASE_PRICE: u32 = 5;
+/// Each repair costs this much more than the last. Repairs keep a run alive, so their price
+/// rises much more slowly than others.
+pub const REPAIR_PRICE_STEP: u32 = 1;
 
 /// Something the shop sells: a unit, a level of an upgrade, or a castle repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -149,7 +152,11 @@ impl ShopItem {
 
 /// The price of the next purchase of `item`, when it was bought `bought` times already.
 pub fn price(item: impl Into<ShopItem>, bought: u32) -> u32 {
-    let base = item.into().base_price() as f32;
+    let item = item.into();
+    if item == ShopItem::Repair {
+        return REPAIR_BASE_PRICE + bought * REPAIR_PRICE_STEP;
+    }
+    let base = item.base_price() as f32;
     (base * ((bought + 1) as f32).powf(PRICE_GROWTH)).round() as u32
 }
 
@@ -568,6 +575,12 @@ mod tests {
             assert!(price(item, 9) > 10 * item.base_price());
             assert!(price(item, 9) < 30 * item.base_price());
         }
+    }
+
+    #[test]
+    fn repairs_only_get_a_little_more_expensive() {
+        let prices = [0, 1, 2, 3, 10].map(|bought| price(ShopItem::Repair, bought));
+        assert_eq!(prices, [5, 6, 7, 8, 15]);
     }
 
     #[test]

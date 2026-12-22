@@ -29,7 +29,7 @@ pub const DEATH_KNIGHT_RADIUS: f32 = 0.5;
 pub const DEATH_KNIGHT_HEIGHT: f32 = 1.6;
 pub const DEATH_KNIGHT_DAMAGE: f32 = 1.0;
 /// Each level of the speed upgrade adds this much of the base speed.
-pub const DEATH_KNIGHT_SPEED_PER_LEVEL: f32 = 0.1;
+pub const DEATH_KNIGHT_SPEED_PER_LEVEL: f32 = 0.2;
 /// Each level of the damage upgrade adds this much damage.
 pub const DEATH_KNIGHT_DAMAGE_PER_LEVEL: f32 = 1.0;
 /// How far a death knight pushes monsters, in world units.
@@ -451,7 +451,8 @@ mod tests {
             .unwrap()
             .0
             .length();
-        assert!((speed - DEATH_KNIGHT_SPEED * 1.2).abs() < 1e-4, "{speed}");
+        let expected = DEATH_KNIGHT_SPEED * (1.0 + 2.0 * DEATH_KNIGHT_SPEED_PER_LEVEL);
+        assert!((speed - expected).abs() < 1e-4, "{speed}");
     }
 
     #[test]
