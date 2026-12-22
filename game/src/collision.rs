@@ -63,7 +63,7 @@ impl Plugin for CollisionPlugin {
 /// Reports every pair of a player-side entity and a monster that overlap.
 ///
 /// Recovering entities on either side are skipped. Deciding what a collision does, such as a
-/// death knight only hitting one monster at a time, is up to the systems that read the
+/// ghoul only hitting one monster at a time, is up to the systems that read the
 /// messages.
 ///
 /// Every player-side entity is checked against every monster. That's fine for now, and a

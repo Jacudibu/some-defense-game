@@ -7,7 +7,7 @@
 //! The castle can be upgraded: more HP, and thorns that hurt monsters running into it. A
 //! repair, bought in the shop, heals it.
 //!
-//! Friendly ground units, such as death knights and the player character, can't walk through
+//! Friendly ground units, such as ghouls and the player character, can't walk through
 //! the castle either. They're stopped at its wall and slide along it. Units that steer
 //! themselves use [`direction_around_castle`] to walk around it instead of into it.
 
@@ -455,7 +455,7 @@ mod tests {
     use crate::{
         collision::CollisionPlugin,
         combat::CombatPlugin,
-        death_knights::death_knight,
+        ghouls::ghoul,
         monsters::{MonstersPlugin, monster},
         movement::{Knockback, MovementPlugin},
         player::{PLAYER_RADIUS, Player, PlayerPlugin},
@@ -890,20 +890,20 @@ mod tests {
     }
 
     #[test]
-    fn a_death_knight_knocked_back_into_the_castle_ends_up_outside() {
+    fn a_ghoul_knocked_back_into_the_castle_ends_up_outside() {
         let mut app = app();
-        let death_knight = app
+        let ghoul = app
             .world_mut()
-            .spawn(death_knight(Vec3::new(CASTLE_RADIUS + 1.0, 0.0, 0.0)))
+            .spawn(ghoul(Vec3::new(CASTLE_RADIUS + 1.0, 0.0, 0.0)))
             .id();
         app.world_mut()
-            .get_mut::<Knockback>(death_knight)
+            .get_mut::<Knockback>(ghoul)
             .unwrap()
             .push(Vec3::NEG_X, 6.0);
 
         for _ in 0..50 {
             app.update();
-            assert!(ground_distance(&app, death_knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
+            assert!(ground_distance(&app, ghoul) >= CASTLE_RADIUS + 0.5 - 1e-3);
         }
     }
 
@@ -920,13 +920,13 @@ mod tests {
         let radius = |app: &App| app.world().get::<Collider>(castle).unwrap().radius;
         assert_eq!(radius(&app), Tier::FortifiedCircle.definition().radius);
         let at_the_wall = Vec3::X * (Tier::FortifiedCircle.definition().radius + 0.5);
-        let death_knight = app.world_mut().spawn(death_knight(at_the_wall)).id();
+        let ghoul = app.world_mut().spawn(ghoul(at_the_wall)).id();
 
         app.insert_resource(CurrentTier(Tier::Castle));
         app.update();
 
         assert_eq!(radius(&app), CASTLE_RADIUS);
-        assert!(ground_distance(&app, death_knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
+        assert!(ground_distance(&app, ghoul) >= CASTLE_RADIUS + 0.5 - 1e-3);
         let gained = CASTLE_MAX_HEALTH - Tier::FortifiedCircle.definition().health;
         assert_eq!(health(&mut app), 7.0 + gained, "health carries over");
     }
@@ -941,9 +941,9 @@ mod tests {
         let mut app = base_app();
         app.insert_resource(StartingTier(Tier::RitualCircle));
         app.update();
-        let death_knight = app.world_mut().spawn(death_knight(Vec3::X)).id();
+        let ghoul = app.world_mut().spawn(ghoul(Vec3::X)).id();
         app.update();
-        assert_eq!(ground_distance(&app, death_knight), 1.0, "not pushed out");
+        assert_eq!(ground_distance(&app, ghoul), 1.0, "not pushed out");
     }
 
     #[test]

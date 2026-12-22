@@ -12,8 +12,8 @@ use crate::{
     castle::MONSTER_CASTLE_DAMAGE,
     combat::{Damage, Health, Kills},
     configure_game_systems,
-    death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
     ghosts::{Ghost, ghost_speed},
+    ghouls::{GHOUL_SPEED, Ghoul, ghoul_speed_factor},
     identities::DEFENDERS,
     monster_kinds::MonsterKind,
     monsters::Monster,
@@ -176,7 +176,7 @@ pub type UnitKinds<'w, 's> = Query<
     's,
     (
         Has<Player>,
-        Has<DeathKnight>,
+        Has<Ghoul>,
         Has<SkeletonArcher>,
         Has<Ghost>,
         Has<Monster>,
@@ -187,7 +187,7 @@ pub type UnitKinds<'w, 's> = Query<
 pub fn kind_name(entity: Entity, kinds: &UnitKinds) -> &'static str {
     match kinds.get(entity) {
         Ok((true, ..)) => "Dark lord",
-        Ok((_, true, ..)) => "Death knight",
+        Ok((_, true, ..)) => "Ghoul",
         Ok((_, _, true, ..)) => "Skeleton archer",
         Ok((.., true, _)) => "Ghost",
         Ok((.., true)) => "Monster",
@@ -213,7 +213,7 @@ fn describe(
     let identity = identities.get(unit).ok()?;
     let (health, damage, ghost, monster_kind, kills) = stats.get(unit).ok()?;
     let definition = monster_kind.map(|kind| kind.definition());
-    let (player, death_knight, skeleton_archer, _, monster) = kinds.get(unit).ok()?;
+    let (player, ghoul, skeleton_archer, _, monster) = kinds.get(unit).ok()?;
     let mut lines = vec![
         identity.name.clone(),
         definition
@@ -245,8 +245,8 @@ fn describe(
         definition.speed
     } else if player {
         player_speed(purchases)
-    } else if death_knight {
-        DEATH_KNIGHT_SPEED * death_knight_speed_factor(purchases)
+    } else if ghoul {
+        GHOUL_SPEED * ghoul_speed_factor(purchases)
     } else if skeleton_archer {
         SKELETON_ARCHER_PATROL_SPEED
     } else {
@@ -319,7 +319,7 @@ fn show_hovered_unit(
 mod tests {
     use super::*;
     use crate::{
-        death_knights::{DEATH_KNIGHT_DAMAGE, death_knight},
+        ghouls::{GHOUL_DAMAGE, ghoul},
         identities::IdentityPool,
         monsters::monster,
         skeleton_archers::{BONE_DAMAGE, bone},
@@ -348,7 +348,7 @@ mod tests {
     fn defenders_and_slimes_draw_their_identities_from_their_own_pools() {
         let mut app = app();
         for _ in 0..20 {
-            let defender = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+            let defender = app.world_mut().spawn(ghoul(Vec3::ZERO)).id();
             let defender = identity(&app, defender).unwrap();
             assert!(fits(defender, &DEFENDERS), "{defender:?}");
 
@@ -448,34 +448,25 @@ mod tests {
     #[test]
     fn hovering_a_unit_shows_who_it_is_and_its_stats() {
         let mut app = app();
-        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+        let ghoul = app.world_mut().spawn(ghoul(Vec3::ZERO)).id();
         let Identity {
             name,
             age,
             biography,
-        } = identity(&app, death_knight).unwrap().clone();
+        } = identity(&app, ghoul).unwrap().clone();
 
-        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.insert_resource(HoveredUnit(Some(ghoul)));
         app.update();
 
         let (text, display) = panel(&mut app);
         assert_eq!(display, Display::Flex);
         assert!(
-            text.starts_with(&format!("{name}\nDeath knight\nAge: {age}\n{biography}\n")),
+            text.starts_with(&format!("{name}\nGhoul\nAge: {age}\n{biography}\n")),
             "{text}"
         );
-        assert!(
-            !text.contains("HP"),
-            "death knights can't be killed: {text}"
-        );
-        assert!(
-            text.contains(&format!("Damage: {DEATH_KNIGHT_DAMAGE}")),
-            "{text}"
-        );
-        assert!(
-            text.contains(&format!("Speed: {DEATH_KNIGHT_SPEED:.1}")),
-            "{text}"
-        );
+        assert!(!text.contains("HP"), "ghouls can't be killed: {text}");
+        assert!(text.contains(&format!("Damage: {GHOUL_DAMAGE}")), "{text}");
+        assert!(text.contains(&format!("Speed: {GHOUL_SPEED:.1}")), "{text}");
     }
 
     #[test]
@@ -499,14 +490,14 @@ mod tests {
     #[test]
     fn fighting_defenders_show_their_kills_and_ghosts_dont() {
         let mut app = app();
-        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
-        app.insert_resource(HoveredUnit(Some(death_knight)));
+        let ghoul = app.world_mut().spawn(ghoul(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(ghoul)));
         app.update();
         assert!(panel(&mut app).0.contains("Kills: 0"));
 
-        app.world_mut().get_mut::<Kills>(death_knight).unwrap().0 = 12;
+        app.world_mut().get_mut::<Kills>(ghoul).unwrap().0 = 12;
         // Without a window, the mouse hovers nothing, which clears it every frame.
-        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.insert_resource(HoveredUnit(Some(ghoul)));
         app.update();
         assert!(panel(&mut app).0.contains("Kills: 12"));
 
@@ -519,8 +510,8 @@ mod tests {
     #[test]
     fn the_panel_hides_without_a_hovered_unit() {
         let mut app = app();
-        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
-        app.insert_resource(HoveredUnit(Some(death_knight)));
+        let ghoul = app.world_mut().spawn(ghoul(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(ghoul)));
         app.update();
 
         app.insert_resource(HoveredUnit(None));
@@ -528,8 +519,8 @@ mod tests {
         assert_eq!(panel(&mut app).1, Display::None);
 
         // A unit that's gone hides it too.
-        app.insert_resource(HoveredUnit(Some(death_knight)));
-        app.world_mut().despawn(death_knight);
+        app.insert_resource(HoveredUnit(Some(ghoul)));
+        app.world_mut().despawn(ghoul);
         app.update();
         assert_eq!(panel(&mut app).1, Display::None);
     }

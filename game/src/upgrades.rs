@@ -25,7 +25,7 @@ impl UpgradeOwner {
     pub const ALL: [UpgradeOwner; 5] = [
         UpgradeOwner::Player,
         UpgradeOwner::Castle,
-        UpgradeOwner::Unit(UnitKind::DeathKnight),
+        UpgradeOwner::Unit(UnitKind::Ghoul),
         UpgradeOwner::Unit(UnitKind::SkeletonArcher),
         UpgradeOwner::Unit(UnitKind::Ghost),
     ];
@@ -42,8 +42,8 @@ impl UpgradeOwner {
 /// An upgrade the player can buy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Upgrade {
-    DeathKnightSpeed,
-    DeathKnightDamage,
+    GhoulSpeed,
+    GhoulDamage,
     SkeletonArcherFireRate,
     SkeletonArcherDamage,
     GhostSpeed,
@@ -60,8 +60,8 @@ impl Upgrade {
         Upgrade::PlayerMagnet,
         Upgrade::CastleHealth,
         Upgrade::CastleThorns,
-        Upgrade::DeathKnightSpeed,
-        Upgrade::DeathKnightDamage,
+        Upgrade::GhoulSpeed,
+        Upgrade::GhoulDamage,
         Upgrade::SkeletonArcherFireRate,
         Upgrade::SkeletonArcherDamage,
         Upgrade::GhostSpeed,
@@ -71,9 +71,7 @@ impl Upgrade {
     /// Who it improves.
     pub fn owner(self) -> UpgradeOwner {
         match self {
-            Upgrade::DeathKnightSpeed | Upgrade::DeathKnightDamage => {
-                UpgradeOwner::Unit(UnitKind::DeathKnight)
-            }
+            Upgrade::GhoulSpeed | Upgrade::GhoulDamage => UpgradeOwner::Unit(UnitKind::Ghoul),
             Upgrade::SkeletonArcherFireRate | Upgrade::SkeletonArcherDamage => {
                 UpgradeOwner::Unit(UnitKind::SkeletonArcher)
             }
@@ -86,8 +84,8 @@ impl Upgrade {
     /// The stat it improves.
     pub fn name(self) -> &'static str {
         match self {
-            Upgrade::DeathKnightSpeed | Upgrade::GhostSpeed | Upgrade::PlayerSpeed => "Speed",
-            Upgrade::DeathKnightDamage | Upgrade::SkeletonArcherDamage => "Damage",
+            Upgrade::GhoulSpeed | Upgrade::GhostSpeed | Upgrade::PlayerSpeed => "Speed",
+            Upgrade::GhoulDamage | Upgrade::SkeletonArcherDamage => "Damage",
             Upgrade::SkeletonArcherFireRate => "Fire rate",
             Upgrade::GhostCapacity => "Capacity",
             Upgrade::PlayerMagnet => "Magnet",
@@ -110,8 +108,8 @@ impl Upgrade {
     /// The price of the first level.
     pub fn base_price(self) -> u32 {
         match self {
-            Upgrade::DeathKnightSpeed => 8,
-            Upgrade::DeathKnightDamage => 10,
+            Upgrade::GhoulSpeed => 8,
+            Upgrade::GhoulDamage => 10,
             Upgrade::SkeletonArcherFireRate => 12,
             Upgrade::SkeletonArcherDamage => 12,
             Upgrade::GhostSpeed => 8,
@@ -142,7 +140,7 @@ mod tests {
 
     #[test]
     fn without_a_shop_nothing_is_upgraded() {
-        assert_eq!(level(None, Upgrade::DeathKnightSpeed), 0);
+        assert_eq!(level(None, Upgrade::GhoulSpeed), 0);
     }
 
     #[test]

@@ -10,7 +10,7 @@ Combat is based entirely on collisions. There are no attack animations: units fi
 ## Health
 
 - **Monsters** have HP and die when it reaches zero, leaving souls.
-- **Player units** (the dark lord, death knights, skeleton archers, ghosts) have no HP and can't be killed. Underlings will be the exception (see [Commanders and underlings](#commanders-and-underlings)).
+- **Player units** (the dark lord, ghouls, skeleton archers, ghosts) have no HP and can't be killed. Underlings will be the exception (see [Commanders and underlings](#commanders-and-underlings)).
 - **The castle** has HP, and the run ends when it reaches zero.
 
 ## Monster kinds
@@ -22,6 +22,7 @@ Monsters come in kinds. Every kind behaves the same: it walks straight to the ca
 | Green slime | 3 | 1 | 1 |
 | Red slime | 5 | 2 | 3 |
 | Blue slime | 7 | 3 | 6 |
+| Slime King (boss) | 120 | 40 | 8, once |
 
 All slimes share one white sprite, tinted with their color, and the same speed, knockback and size.
 
@@ -29,7 +30,7 @@ All slimes share one white sprite, tinted with their color, and the same speed, 
 
 Later kinds also differ in behavior:
 
-- **Shieldbearer:** blocks thrown bones, so death knights have to deal with it.
+- **Shieldbearer:** blocks thrown bones, so ghouls have to deal with it.
 - **Bard:** speeds up the attackers around it.
 - **Battering ram:** barely gets knocked back.
 - **Priest:** goes after souls (see [Economy](economy.md#thieves)).
@@ -40,7 +41,7 @@ Attackers, bosses first, may later get skills of their own.
 
 ## Commanders and underlings
 
-*Planned.* An unlockable upgrade lets death knights raise **zombies** and lead them. Until it's bought, death knights fight alone.
+*Planned.* **Death knights** are a unit of their own, not to be confused with ghouls. An unlockable upgrade lets them raise **zombies** and lead them. Until it's bought, death knights fight alone.
 
 - **Commanders** can't be killed. They have a name, a biography and a kill count, and get the credit for their underlings' kills.
 - **Underlings** are nameless and many. They have little HP, can be killed, and are replaced automatically over time.
@@ -54,7 +55,7 @@ Every defender counts its kills, starting at zero and with no limit. A thrown bo
 
 Only units on **opposite sides** collide. Monsters pass through other monsters, and player units and projectiles pass through each other, so there is no friendly fire. Swarms can overlap and bunch up freely.
 
-- **Death knight and monster:** the death knight deals damage to the monster. Both are knocked back away from each other.
+- **Ghoul and monster:** the ghoul deals damage to the monster. Both are knocked back away from each other.
 - **Projectile and monster:** the projectile deals damage to the monster and knocks it back.
 - **Thrown bones fly in an arc**, at roughly the same speed whatever the distance, with a little random variation. Far shots take longer and fly higher. Bones only hit a monster when they come down low enough to pass through it, usually near the end of their flight. They spin while they fly. A bone that reaches the ground without hitting anything can no longer hit anything. It bounces a little and stays lying there. Only the most recent 1000 stay; older ones make room.
 - **Monster and castle:** the castle loses HP. The castle is immovable, so only the monster is knocked back, and it's knocked back a fair distance. That distance gives the castle a breather before the same monster hits it again. By default, the monster takes no damage. The **thorns** upgrade changes that.
@@ -62,7 +63,7 @@ Only units on **opposite sides** collide. Monsters pass through other monsters, 
 
 ## Recovery after dealing damage
 
-After a player unit deals damage, it **can't act or collide** for a short time. During that time it doesn't move, attack, or block monsters. This stops a death knight from hitting the same monster every frame. It also lets monsters get past a busy defender, which is what keeps the castle under pressure.
+After a player unit deals damage, it **can't act or collide** for a short time. During that time it doesn't move, attack, or block monsters. This stops a ghoul from hitting the same monster every frame. It also lets monsters get past a busy defender, which is what keeps the castle under pressure.
 
 Skeleton archers don't use this delay. They fire at their own **fire rate**, which is a stat of the archer.
 

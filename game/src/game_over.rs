@@ -273,7 +273,7 @@ fn restart_on_key_press(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{death_knights::DeathKnight, monster_kinds::MonsterKind, waves::WavesPlugin};
+    use crate::{ghouls::Ghoul, monster_kinds::MonsterKind, waves::WavesPlugin};
     use bevy::time::TimeUpdateStrategy;
 
     fn app() -> App {
@@ -344,8 +344,7 @@ mod tests {
     fn the_page_names_the_final_blow_and_the_best_defender() {
         let mut app = app();
         for (name, kills) in [("Skarn", 3), ("Malgrim", 12), ("Hexa", 5)] {
-            app.world_mut()
-                .spawn((DeathKnight, identity(name), Kills(kills)));
+            app.world_mut().spawn((Ghoul, identity(name), Kills(kills)));
         }
         app.world_mut().spawn((Castle, Kills(4)));
         app.world_mut().resource_mut::<RunDuration>().0 = Duration::from_secs(61);
@@ -359,7 +358,7 @@ mod tests {
         let page = page(&mut app);
         assert!(page.contains("Blorp, a red slime aged 7"), "{page}");
         assert!(page.contains("Mostly water."), "{page}");
-        assert!(page.contains("Malgrim, a death knight"), "{page}");
+        assert!(page.contains("Malgrim, a ghoul"), "{page}");
         assert!(page.contains("12 kills"), "{page}");
         assert!(page.contains("1 minute and 1 second"), "{page}");
         assert!(page.contains("wave 1"), "{page}");
@@ -373,8 +372,7 @@ mod tests {
     #[test]
     fn the_castle_can_be_the_best_defender() {
         let mut app = app();
-        app.world_mut()
-            .spawn((DeathKnight, identity("Skarn"), Kills(0)));
+        app.world_mut().spawn((Ghoul, identity("Skarn"), Kills(0)));
         app.world_mut().spawn((Castle, Kills(1)));
 
         set_state(&mut app, GameState::GameOver);
@@ -389,8 +387,7 @@ mod tests {
     #[test]
     fn a_run_without_kills_still_makes_the_news() {
         let mut app = app();
-        app.world_mut()
-            .spawn((DeathKnight, identity("Skarn"), Kills(0)));
+        app.world_mut().spawn((Ghoul, identity("Skarn"), Kills(0)));
 
         set_state(&mut app, GameState::GameOver);
 

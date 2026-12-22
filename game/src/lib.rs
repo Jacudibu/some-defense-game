@@ -10,9 +10,9 @@ pub mod castle;
 pub mod castle_models;
 pub mod collision;
 pub mod combat;
-pub mod death_knights;
 pub mod game_over;
 pub mod ghosts;
+pub mod ghouls;
 pub mod health_bars;
 pub mod identities;
 pub mod monster_kinds;
@@ -54,7 +54,7 @@ impl Plugin for GamePlugin {
             waves::WavesPlugin,
             announcements::AnnouncementsPlugin,
             player::PlayerPlugin,
-            death_knights::DeathKnightsPlugin,
+            ghouls::GhoulsPlugin,
             skeleton_archers::SkeletonArchersPlugin,
             ghosts::GhostsPlugin,
             souls::SoulsPlugin,

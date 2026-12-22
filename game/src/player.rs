@@ -1,5 +1,5 @@
 //! The player character (see `docs/gdd/economy.md`): steered with WASD, it fights exactly
-//! like a death knight and picks up souls.
+//! like a ghoul and picks up souls.
 
 use std::time::Duration;
 
@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn the_player_fights_like_a_death_knight() {
+    fn the_player_fights_like_a_ghoul() {
         let mut app = app();
         app.add_plugins((CollisionPlugin, CombatPlugin));
         let player = player(&mut app);

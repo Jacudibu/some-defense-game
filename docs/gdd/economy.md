@@ -13,7 +13,11 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: death knights, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (death knights and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
+Each button buys one more unit of a type: ghouls, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (ghouls and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
+
+*Idea:* skeleton archers could be the exception, with room for only so many of them. The castle's tier or its towers would set the limit, with up to four towers, one in each corner. That keeps bones from doing all the work, and makes ghouls the swarm.
+
+*Planned:* hiring the first unit of a kind shows a line about it. For ghouls: "Somehow, those guys started following you. But don't count on them to do the laundry or wash dishes for you."
 
 ### Upgrades
 
@@ -23,7 +27,7 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 |---|---|
 | Player character | Movement speed, soul magnet |
 | Castle | HP (more maximum HP, and heals as much), thorns (attackers that hit the castle take damage, starting at 1) |
-| Death knight | Movement speed, damage |
+| Ghoul | Movement speed, damage |
 | Skeleton archer | Fire rate, damage |
 | Ghost | Movement speed, inventory size |
 
@@ -34,7 +38,7 @@ Planned for later:
 | Upgrade | Effect |
 |---|---|
 | Unit unlocks | Make a new unit type available to buy |
-| Zombie squads | Death knights raise zombies and lead them (see [Combat](combat.md#commanders-and-underlings)) |
+| Zombie squads | Death knights, a separate unit, raise zombies and lead them (see [Combat](combat.md#commanders-and-underlings)) |
 
 ### Prices
 
@@ -53,7 +57,7 @@ A run starts with only the player character collecting by hand. Buying ghosts gr
 
 ## Player character
 
-The player character is a melee unit that fights exactly like a death knight (see [Combat](combat.md)). It has no HP, it's knocked back on collision, and it has the same recovery delay after dealing damage. The only differences are that the player steers it with WASD and that it collects souls.
+The player character is a melee unit that fights exactly like a ghoul (see [Combat](combat.md)). It has no HP, it's knocked back on collision, and it has the same recovery delay after dealing damage. The only differences are that the player steers it with WASD and that it collects souls.
 
 ## Starting values
 

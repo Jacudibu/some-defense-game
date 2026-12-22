@@ -9,7 +9,7 @@
 //! out of a monster are left alone until they settle.
 //!
 //! Ghosts are on [`Side::Neutral`], so monsters pass through them, but the castle still
-//! blocks them, and they walk around it like death knights do.
+//! blocks them, and they walk around it like ghouls do.
 
 use std::collections::HashSet;
 

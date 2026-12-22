@@ -36,7 +36,8 @@ They also steer the dark lord with WASD. Early on, the dark lord matters a lot, 
 | Unit | Where | Behavior |
 |---|---|---|
 | Dark lord | Wherever the player steers | Fights, collects souls, later casts skills |
-| Death knight | Spawns at a gate, then roams outside the castle | Runs into attackers on the plain. An unlockable upgrade lets death knights lead zombies (see [Combat](combat.md#commanders-and-underlings)) |
+| Ghoul | Spawns at a gate, then roams outside the castle | Runs into attackers on the plain. The dark lord's first followers, for reasons nobody can explain |
+| Death knight | *Planned:* a stronger unit for later tiers | Leads zombies into battle (see [Combat](combat.md#commanders-and-underlings)) |
 | Skeleton archer | Stays inside the fortified circle, and later on top of the tower or castle walls | Patrols and throws bones at approaching attackers |
 | Ghost | Spawns at a gate | Collects souls, untouched by the fighting |
 | Attacker | Arrives from all sides | Swarms toward the castle, damages it on contact, leaves souls when killed |

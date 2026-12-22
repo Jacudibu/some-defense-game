@@ -13,7 +13,7 @@ The castle starts as a **ritual circle** and is fortified step by step. Nobody k
 
 | Tier | Looks like | What it brings | Who it annoys | Boss |
 |---|---|---|---|---|
-| Ritual circle | Chalk, candles, a few skulls | Death knights, ghosts | Slimes, beasts | Slime King |
+| Ritual circle | Chalk, candles, a few skulls | Ghouls, ghosts | Slimes, beasts | Slime King |
 | Fortified circle | Bone palisade, standing stones | Skeleton archers, zombie squads | Villagers, stray dogs, maybe goblins | Angry mayor |
 | Tower | A crooked tower in the middle | More range for archers | Militia, adventurers, priests | A named hero |
 | Castle | Proper walls and gates | More archers, thorns | Paladins, a royal army | The King |
@@ -78,5 +78,5 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 - [ ] Does the dark lord grow with the zoom, so the character stays visible?
 - [ ] How do sprites and the unit panel stay readable when zoomed far out?
 - [ ] What does infamy unlock?
-- [ ] Which tiers go between the fortified circle, the tower and the castle? Each step changes a lot at once, both in looks and in what it brings, so smaller steps in between would help.
+- [ ] Which tiers go between the fortified circle, the tower and the castle? Each step changes a lot at once, both in looks and in what it brings, so smaller steps in between would help. Not every step should make archers stronger, because they're already strong.
 - [ ] Is the early game fun without a ranged unit? Archers come with the fortified circle, after the Slime King.

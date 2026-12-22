@@ -1,4 +1,4 @@
-//! Six death knights and four skeleton archers defend the castle against the waves, to watch
+//! Six ghouls and four skeleton archers defend the castle against the waves, to watch
 //! them fight by eye before they can be bought.
 //!
 //! Run with `cargo run --example skirmish`.
@@ -6,8 +6,8 @@
 use bevy::prelude::*;
 use castle_defenders::{
     GamePlugin, GameState,
-    death_knights::{death_knight, gate_position},
     game_over::clear_last_run,
+    ghouls::{gate_position, ghoul},
     skeleton_archers::skeleton_archer,
     tiers::{StartingTier, Tier},
 };
@@ -27,7 +27,7 @@ fn main() {
 fn spawn_defenders(mut commands: Commands, starting: Res<StartingTier>) {
     let tier = starting.0.definition();
     for i in 0..6 {
-        commands.spawn(death_knight(gate_position(i, tier)));
+        commands.spawn(ghoul(gate_position(i, tier)));
     }
     for i in 0..4 {
         let angle = i as f32 / 4.0 * std::f32::consts::TAU;

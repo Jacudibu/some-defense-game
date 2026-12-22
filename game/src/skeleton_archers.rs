@@ -368,7 +368,7 @@ mod tests {
     use crate::{
         collision::CollisionPlugin,
         combat::{CombatPlugin, Health},
-        death_knights::death_knight,
+        ghouls::ghoul,
         monsters::monster,
         movement::{Knockback, MovementPlugin},
         tiers::{CASTLE, StartingTier, Tier},
@@ -609,10 +609,7 @@ mod tests {
     fn bones_fly_through_player_units() {
         let mut app = app();
         app.add_plugins((CollisionPlugin, CombatPlugin));
-        let death_knight = app
-            .world_mut()
-            .spawn(death_knight(Vec3::new(5.0, 0.0, 0.0)))
-            .id();
+        let ghoul = app.world_mut().spawn(ghoul(Vec3::new(5.0, 0.0, 0.0))).id();
         let bone = app
             .world_mut()
             .spawn(bone(
@@ -625,10 +622,7 @@ mod tests {
         app.update();
 
         assert!(app.world().get_entity(bone).is_ok());
-        assert_eq!(
-            app.world().get::<Knockback>(death_knight).unwrap().0,
-            Vec3::ZERO
-        );
+        assert_eq!(app.world().get::<Knockback>(ghoul).unwrap().0, Vec3::ZERO);
     }
 
     #[test]
