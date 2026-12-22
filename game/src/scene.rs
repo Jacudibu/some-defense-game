@@ -137,9 +137,13 @@ pub fn visible_ground_half_size(projection: &Projection) -> Option<Vec2> {
     if size.x < smallest * VIEW_ASPECT_RATIO && size.y < smallest {
         return None;
     }
-    // The camera looks down at an angle, so each unit of screen height covers more ground.
-    let depth = size.y / CAMERA_PITCH_DEGREES.to_radians().sin();
-    Some(Vec2::new(size.x, depth) / 2.0)
+    Some(Vec2::new(size.x, ground_depth(size.y)) / 2.0)
+}
+
+/// How much ground, on the Z axis, something that's `height` world units tall on screen covers.
+/// The camera looks down at an angle, so that's more than its height.
+pub fn ground_depth(height: f32) -> f32 {
+    height / CAMERA_PITCH_DEGREES.to_radians().sin()
 }
 
 /// Like [`visible_ground_half_size`], but for the view the camera is zooming to with the

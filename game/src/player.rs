@@ -13,6 +13,7 @@ use crate::{
     configure_game_systems,
     game_over::clear_last_run,
     movement::Velocity,
+    scene::{MainCamera, ground_depth, visible_ground_half_size},
     shop::Purchases,
     tiers::CASTLE,
     upgrades::{Upgrade, level, speed_factor},
@@ -32,8 +33,8 @@ const PLAYER_COLOR: Color = Color::srgb(0.50, 0.20, 0.70);
 /// Where each run starts: in front of the castle, on the side facing the camera.
 /// It's outside of every tier.
 const START_POSITION: Vec3 = Vec3::new(0.0, 0.0, CASTLE.radius + 1.5);
-/// How far from the center the player character can walk. That's a bit beyond the view of the
-/// first tiers, but not so far that they get lost.
+/// How far from the center the player character can walk when the view is unknown, such as in
+/// tests without a camera.
 const MAX_DISTANCE: f32 = 39.0;
 
 /// Marks the player character.
@@ -50,7 +51,12 @@ impl Plugin for PlayerPlugin {
             spawn_player.after(clear_last_run),
         )
         .add_systems(Update, steer_with_keyboard.in_set(GameSystems::Steer))
-        .add_systems(Update, stay_on_ground.after(GameSystems::Move));
+        .add_systems(
+            Update,
+            stay_on_screen
+                .after(GameSystems::Move)
+                .before(GameSystems::DetectCollisions),
+        );
     }
 }
 
@@ -116,12 +122,30 @@ fn steer_with_keyboard(
     }
 }
 
-/// Keeps the player character from walking off the edge of the ground.
-fn stay_on_ground(mut players: Query<&mut Transform, With<Player>>) {
-    for mut transform in &mut players {
-        let position = transform.translation.with_y(0.0);
-        if position.length() > MAX_DISTANCE {
-            transform.translation = position.normalize() * MAX_DISTANCE;
+/// Keeps the whole player character in view, whether it walks or gets knocked back.
+fn stay_on_screen(
+    mut players: Query<(&mut Transform, &Collider), With<Player>>,
+    cameras: Query<&Projection, With<MainCamera>>,
+) {
+    let view = cameras.single().ok().and_then(visible_ground_half_size);
+    for (mut transform, collider) in &mut players {
+        let position = transform.translation;
+        let allowed = match view {
+            Some(half_size) => {
+                let side = half_size.x - collider.radius;
+                // Its feet are at its position, so it needs more room at the top.
+                let top = half_size.y - ground_depth(collider.height);
+                let bottom = half_size.y - collider.radius;
+                Vec3::new(
+                    position.x.clamp(-side, side),
+                    position.y,
+                    position.z.clamp(-top, bottom),
+                )
+            }
+            None => position.clamp_length_max(MAX_DISTANCE),
+        };
+        if allowed != position {
+            transform.translation = allowed;
         }
     }
 }
@@ -216,7 +240,42 @@ mod tests {
     }
 
     #[test]
-    fn the_player_cant_leave_the_ground() {
+    fn the_player_cant_leave_the_view() {
+        // Zoomed in, then zoomed out.
+        for size in [Vec2::new(40.0, 30.0), Vec2::new(64.0, 48.0)] {
+            let mut app = app();
+            let projection = Projection::from(OrthographicProjection {
+                area: Rect::from_center_size(Vec2::ZERO, size),
+                ..OrthographicProjection::default_3d()
+            });
+            let half_size = visible_ground_half_size(&projection).unwrap();
+            app.world_mut().spawn((MainCamera, projection));
+            let player = player(&mut app);
+            for (key, edge) in [
+                (KeyCode::KeyD, half_size.x),
+                (KeyCode::KeyA, half_size.x),
+                (KeyCode::KeyS, half_size.y),
+                (KeyCode::KeyW, half_size.y),
+            ] {
+                app.world_mut()
+                    .get_mut::<Transform>(player)
+                    .unwrap()
+                    .translation = Vec3::ZERO;
+                for _ in 0..20 {
+                    walk(&mut app, &[key]);
+                }
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .reset_all();
+                let distance = position(&app, player).length();
+                assert!(distance < edge, "{key:?} left the view");
+                assert!(distance > edge - 3.0, "{key:?} stopped too early");
+            }
+        }
+    }
+
+    #[test]
+    fn the_player_cant_leave_the_ground_without_a_camera() {
         let mut app = app();
         let player = player(&mut app);
         app.world_mut()
