@@ -155,7 +155,7 @@ fn show_newspaper(
         });
     let headline = HEADLINES[rng.random_range(0..HEADLINES.len())];
     let summary = format!(
-        "The castle stood for {} and fell in wave {}. The purpose of the circle remains unclear.",
+        "The castle stood for {} and fell in wave {}.",
         duration_text(duration.0),
         waves.number
     );
@@ -219,6 +219,10 @@ fn show_newspaper(
                     paper.spawn(rule());
                     paper.spawn(line(headline.to_string(), 40.0));
                     paper.spawn(line(summary, 16.0));
+                    paper.spawn(line(
+                        "The purpose of the circle remains unclear.".to_string(),
+                        16.0,
+                    ));
                     paper.spawn(rule());
                     paper
                         .spawn(Node {
