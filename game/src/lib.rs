@@ -7,6 +7,7 @@ use bevy::{prelude::*, state::app::StatesPlugin};
 pub mod announcements;
 pub mod billboard;
 pub mod castle;
+pub mod castle_models;
 pub mod collision;
 pub mod combat;
 pub mod death_knights;

@@ -18,13 +18,13 @@ use bevy::prelude::*;
 use crate::{
     GameState, GameSystems,
     billboard::HitFlash,
+    castle_models::{CastleGlow, CastleHit, CastleModelsPlugin},
     collision::{Collider, Collision, Side},
     combat::{Health, HitLanded, Kills, MonsterKilled, Projectile, Recovering, souls_dropped},
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
-    souls::SoulArrived,
     tiers::{CurrentTier, TierDefinition, reset_tier},
     unit_info::Identity,
     upgrades::{Upgrade, level},
@@ -33,8 +33,6 @@ use crate::{
 /// The castle's collider is at least this tall, so attackers run into the ritual circle, too,
 /// although it's flat.
 const MIN_COLLIDER_HEIGHT: f32 = 1.0;
-/// The flat ritual circle is drawn this high.
-const MIN_MODEL_HEIGHT: f32 = 0.05;
 /// Each level of the HP upgrade adds this much maximum health, and heals as much.
 pub const CASTLE_HEALTH_PER_LEVEL: f32 = 5.0;
 /// Each level of the thorns upgrade adds this much damage to monsters running into the
@@ -50,34 +48,14 @@ pub const CASTLE_KNOCKBACK: f32 = 4.0;
 /// walk or collide, so it can't hit the castle twice in one bounce.
 pub const MONSTER_BOUNCE_RECOVERY: Duration = Duration::from_millis(400);
 
-/// How long the castle shakes after a hit.
-const HIT_DURATION: Duration = Duration::from_millis(300);
-/// How long the castle flashes white after a hit, within [`HIT_DURATION`].
-const FLASH_DURATION: Duration = Duration::from_millis(100);
-/// How far the castle moves while shaking, in world units, at the start of the shake.
-const SHAKE_AMPLITUDE: f32 = 0.15;
-/// How fast the castle shakes, in radians per second.
-const SHAKE_SPEED: f32 = 60.0;
-
-/// How much brighter each arriving soul makes the castle glow. The glow goes from 0 to 1.
-const GLOW_PER_SOUL: f32 = 0.2;
-/// How fast the glow dims, per second.
-const GLOW_FADE: f32 = 1.2;
-/// The light added to the castle at full glow.
-const GLOW_COLOR: LinearRgba = LinearRgba::rgb(0.10, 0.45, 0.40);
-const CASTLE_COLOR: Color = Color::srgb(0.55, 0.52, 0.50);
 const HEALTH_BAR_WIDTH: f32 = 300.0;
 const HEALTH_BAR_HEIGHT: f32 = 14.0;
 
-/// Marks the castle. It stands at the origin, and its model is a child entity, so that the
-/// model can shake without moving the castle itself.
+/// Marks the castle. It stands at the origin, and its model is a child entity, see
+/// [`castle_models`](crate::castle_models).
 #[derive(Component, Debug, Default)]
 #[require(Transform, Visibility)]
 pub struct Castle;
-
-/// The castle's visible cylinder.
-#[derive(Component)]
-pub struct CastleModel;
 
 /// The castle's health. The run ends when it reaches zero.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -86,29 +64,9 @@ pub struct CastleHealth {
     pub max: f32,
 }
 
-/// The castle was just hit and is flashing and shaking.
-#[derive(Component, Debug, Clone)]
-pub struct CastleHit(Timer);
-
-impl Default for CastleHit {
-    fn default() -> Self {
-        Self(Timer::new(HIT_DURATION, TimerMode::Once))
-    }
-}
-
-/// How brightly the castle glows from the souls that just arrived, from 0 to 1.
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct CastleGlow(pub f32);
-
 /// The inner, colored part of the castle's health bar.
 #[derive(Component)]
 pub struct HealthBarFill;
-
-#[derive(Resource)]
-struct CastleMaterials {
-    normal: Handle<StandardMaterial>,
-    flash: Handle<StandardMaterial>,
-}
 
 pub struct CastlePlugin;
 
@@ -120,7 +78,7 @@ impl Plugin for CastlePlugin {
             .add_message::<MonsterKilled>()
             .add_message::<CastleFell>()
             .add_message::<Bought>()
-            .add_message::<SoulArrived>()
+            .add_plugins(CastleModelsPlugin)
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
             .add_systems(OnEnter(GameState::Playing), reset_castle.after(reset_tier))
             .add_systems(
@@ -134,11 +92,7 @@ impl Plugin for CastlePlugin {
                         .run_if(resource_changed::<CurrentTier>)
                         .after(GameSystems::Spawn)
                         .before(GameSystems::Steer),
-                    // Outside of the game's system sets, so that the last hit's flash and
-                    // shake still finish on the game over screen.
-                    show_castle_hits.after(GameSystems::ResolveCollisions),
                     update_health_bar,
-                    glow_with_souls,
                     // After all movement, and before collisions, so that units are never
                     // seen inside the castle.
                     keep_friendly_units_outside
@@ -149,42 +103,20 @@ impl Plugin for CastlePlugin {
     }
 }
 
-fn spawn_castle(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    tier: Res<CurrentTier>,
-) {
+fn spawn_castle(mut commands: Commands, tier: Res<CurrentTier>) {
     let tier = tier.definition();
-    let castle_materials = CastleMaterials {
-        normal: materials.add(CASTLE_COLOR),
-        flash: materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            ..default()
-        }),
-    };
-    commands
-        .spawn((
-            Name::new("Castle"),
-            Castle,
-            Kills::default(),
-            CastleGlow::default(),
-            castle_collider(tier),
-            Side::Player,
-            CastleHealth {
-                current: tier.health,
-                max: tier.health,
-            },
-        ))
-        .with_child((
-            Name::new("Castle model"),
-            CastleModel,
-            Mesh3d(meshes.add(Cylinder::new(1.0, 1.0))),
-            MeshMaterial3d(castle_materials.normal.clone()),
-            model_transform(tier, Vec3::ZERO),
-        ));
-    commands.insert_resource(castle_materials);
+    commands.spawn((
+        Name::new("Castle"),
+        Castle,
+        Kills::default(),
+        CastleGlow::default(),
+        castle_collider(tier),
+        Side::Player,
+        CastleHealth {
+            current: tier.health,
+            max: tier.health,
+        },
+    ));
 }
 
 fn castle_collider(tier: &TierDefinition) -> Collider {
@@ -194,31 +126,12 @@ fn castle_collider(tier: &TierDefinition) -> Collider {
     }
 }
 
-/// Where the castle model sits and how big it is, moved by `offset` while shaking. It's a
-/// cylinder with radius and height 1, centered on its origin, so it's scaled to the tier's
-/// size and lifted to stand on the ground.
-fn model_transform(tier: &TierDefinition, offset: Vec3) -> Transform {
-    let height = tier.wall_height.max(tier.top).max(MIN_MODEL_HEIGHT);
-    Transform::from_translation(Vec3::Y * height / 2.0 + offset).with_scale(Vec3::new(
-        tier.radius,
-        height,
-        tier.radius,
-    ))
-}
-
 /// Gives the castle the size of its new tier. Friendly units that end up inside are moved out
 /// in the same frame, by [`keep_friendly_units_outside`].
-fn fit_castle_to_tier(
-    tier: Res<CurrentTier>,
-    mut castles: Query<&mut Collider, With<Castle>>,
-    mut models: Query<&mut Transform, With<CastleModel>>,
-) {
+fn fit_castle_to_tier(tier: Res<CurrentTier>, mut castles: Query<&mut Collider, With<Castle>>) {
     let tier = tier.definition();
     for mut collider in &mut castles {
         *collider = castle_collider(tier);
-    }
-    for mut transform in &mut models {
-        *transform = model_transform(tier, Vec3::ZERO);
     }
 }
 
@@ -470,64 +383,6 @@ fn keep_friendly_units_outside(
     }
 }
 
-/// Flashes and shakes the castle model while the castle is hit.
-fn show_castle_hits(
-    mut commands: Commands,
-    time: Res<Time>,
-    materials: Res<CastleMaterials>,
-    tier: Res<CurrentTier>,
-    mut castles: Query<(Entity, &mut CastleHit, &Children), With<Castle>>,
-    mut models: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>), With<CastleModel>>,
-) {
-    for (castle, mut hit, children) in &mut castles {
-        hit.0.tick(time.delta());
-        let finished = hit.0.is_finished();
-        let flashing = !finished && hit.0.elapsed() < FLASH_DURATION;
-        let offset = if finished {
-            Vec3::ZERO
-        } else {
-            let amplitude = SHAKE_AMPLITUDE * (1.0 - hit.0.fraction());
-            let phase = hit.0.elapsed_secs() * SHAKE_SPEED;
-            Vec3::new(phase.sin(), 0.0, (phase * 1.3).sin()) * amplitude
-        };
-
-        for child in children.iter() {
-            if let Ok((mut transform, mut material)) = models.get_mut(child) {
-                *transform = model_transform(tier.definition(), offset);
-                material.0 = if flashing {
-                    materials.flash.clone()
-                } else {
-                    materials.normal.clone()
-                };
-            }
-        }
-        if finished {
-            commands.entity(castle).remove::<CastleHit>();
-        }
-    }
-}
-
-/// Makes the castle glow brighter with every soul that arrives, and dim again after.
-fn glow_with_souls(
-    time: Res<Time>,
-    mut arrived: MessageReader<SoulArrived>,
-    mut glows: Query<&mut CastleGlow>,
-    castle_materials: Res<CastleMaterials>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let gained = arrived.read().count() as f32 * GLOW_PER_SOUL;
-    for mut glow in &mut glows {
-        let brightness = (glow.0 - GLOW_FADE * time.delta_secs()).max(0.0) + gained;
-        // Changing a material has a cost, so leave it alone while nothing glows.
-        if !glow.set_if_neq(CastleGlow(brightness.min(1.0))) {
-            continue;
-        }
-        if let Some(mut material) = materials.get_mut(&castle_materials.normal) {
-            material.emissive = GLOW_COLOR * glow.0;
-        }
-    }
-}
-
 fn spawn_health_bar(mut commands: Commands) {
     commands
         .spawn((
@@ -582,7 +437,6 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     const CASTLE_RADIUS: f32 = CASTLE.radius;
-    const CASTLE_HEIGHT: f32 = CASTLE.wall_height;
     const CASTLE_MAX_HEALTH: f32 = CASTLE.health;
 
     fn app() -> App {
@@ -633,16 +487,12 @@ mod tests {
     }
 
     #[test]
-    fn spawns_one_castle_standing_on_the_ground_at_the_center() {
+    fn spawns_one_castle_at_the_center() {
         let mut app = app();
         let castle = castle(&mut app);
 
         let transform = app.world().get::<Transform>(castle).unwrap();
         assert_eq!(transform.translation, Vec3::ZERO);
-        let model = app.world().get::<Children>(castle).unwrap()[0];
-        let model_transform = app.world().get::<Transform>(model).unwrap();
-        // The bottom of the cylinder touches the ground.
-        assert_eq!(model_transform.translation.y - CASTLE_HEIGHT / 2.0, 0.0);
     }
 
     #[test]
@@ -790,37 +640,6 @@ mod tests {
     }
 
     #[test]
-    fn the_castle_glows_with_arriving_souls_and_dims_again() {
-        let mut app = app();
-        let castle = castle(&mut app);
-        let glow = |app: &App| app.world().get::<CastleGlow>(castle).unwrap().0;
-        let light = |app: &App| {
-            let normal = &app.world().resource::<CastleMaterials>().normal;
-            let materials = app.world().resource::<Assets<StandardMaterial>>();
-            materials.get(normal).unwrap().emissive.green
-        };
-        assert_eq!(glow(&app), 0.0);
-
-        app.world_mut().write_message(SoulArrived);
-        app.update();
-        let one = glow(&app);
-        assert!(one > 0.0 && light(&app) > 0.0);
-
-        for _ in 0..20 {
-            app.world_mut().write_message(SoulArrived);
-        }
-        app.update();
-        assert!(glow(&app) > one);
-        assert!(glow(&app) <= 1.0, "it has a limit");
-
-        for _ in 0..200 {
-            app.update();
-        }
-        assert_eq!(glow(&app), 0.0);
-        assert_eq!(light(&app), 0.0);
-    }
-
-    #[test]
     fn a_new_run_forgets_the_castles_kills() {
         let mut app = app();
         let castle = castle(&mut app);
@@ -879,45 +698,6 @@ mod tests {
         }
 
         assert!(health(&mut app) <= CASTLE_MAX_HEALTH - 2.0 * MONSTER_CASTLE_DAMAGE);
-    }
-
-    #[test]
-    fn the_castle_shakes_and_flashes_then_settles() {
-        let mut app = app();
-        let castle = castle(&mut app);
-        let model = app.world().get::<Children>(castle).unwrap()[0];
-        spawn_monster_at_wall(&mut app);
-
-        app.update();
-        app.update();
-        let flash = app.world().resource::<CastleMaterials>().flash.clone();
-        assert_eq!(
-            app.world()
-                .get::<MeshMaterial3d<StandardMaterial>>(model)
-                .unwrap()
-                .0,
-            flash
-        );
-        assert_ne!(
-            app.world().get::<Transform>(model).unwrap().translation,
-            model_transform(&CASTLE, Vec3::ZERO).translation
-        );
-
-        for _ in 0..20 {
-            app.update();
-        }
-        let normal = app.world().resource::<CastleMaterials>().normal.clone();
-        assert_eq!(
-            app.world()
-                .get::<MeshMaterial3d<StandardMaterial>>(model)
-                .unwrap()
-                .0,
-            normal
-        );
-        assert_eq!(
-            *app.world().get::<Transform>(model).unwrap(),
-            model_transform(&CASTLE, Vec3::ZERO)
-        );
     }
 
     #[test]

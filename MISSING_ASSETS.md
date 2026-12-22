@@ -18,6 +18,15 @@ Each item names the file it should go in and what the game uses in the meantime.
 - [ ] Thrown bone: `sprites/bone.png`, a thin pale quad for now. It's drawn upright and spins around its center.
 - [ ] Soul: `sprites/soul.png`, the old coin sprite (`coin.png`) with a ghostly tint for now. It's drawn 30 pixels wide in a 64 pixel sprite.
 
+## Models
+
+Buildings are made of simple shapes for now, in `game/src/castle_models.rs`. All of them are round and seen from the front and above.
+
+- [ ] Ritual circle: chalk, candles and skulls
+- [ ] Fortified circle: a bone palisade and standing stones around the ritual circle
+- [ ] Tower: a crooked tower in the middle of the fortified circle
+- [ ] Castle: walls with gates, a plain cylinder for now
+
 ## Sounds
 
 - [ ] A soul arriving at the castle: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now. Souls arriving in quick succession play it at rising pitches, up to about two and a half times as fast.
