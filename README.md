@@ -2,9 +2,16 @@
 
 > Working title. A game we're brainstorming and designing in the open, built with Rust and [Bevy](https://bevyengine.org/).
 
-## Status
+## The game
 
-🎮 **Milestone 1: First playable** is done: fight, collect gold, buy knights and archers, and hold out as long as you can. **Milestone 2: Upgrades and automation** is next. See [`docs/tasks/`](docs/tasks/README.md).
+A castle stands in the middle of a plain, and monsters swarm toward it from all sides, wave after wave. You fight them yourself, collect the gold they drop, and spend it on defenders and upgrades. The run ends when the castle falls.
+
+| Input | Action |
+|---|---|
+| WASD | Move your character. Touching a monster hits it, touching a coin collects it. |
+| 1, 2, 3 or the shop buttons | Buy a knight, an archer or a collector |
+| Shop buttons | Buy upgrades |
+| R or Enter | Start a new run after the castle falls |
 
 ## Documentation
 
