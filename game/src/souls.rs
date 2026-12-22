@@ -1,5 +1,5 @@
 //! Souls (see `docs/gdd/economy.md`): monsters drop a soul where they die, souls stay until
-//! someone picks them up, and the player character's pickups count immediately.
+//! someone picks them up. Collected souls swirl to the castle, and count once they arrive.
 //!
 //! Souls pop out of a dying monster, slightly in the direction the killing blow knocked it,
 //! and bounce a few times before they settle. Nobody can pick them up while they bounce.
@@ -13,6 +13,7 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems, RunScoped,
     billboard::UnitAppearance,
+    castle::CASTLE_HEIGHT,
     combat::MonsterKilled,
     configure_game_systems,
     player::Player,
@@ -45,6 +46,14 @@ pub const SOUL_BOUNCINESS: f32 = 0.45;
 pub const SOUL_BOUNCE_FRICTION: f32 = 0.6;
 /// Once a soul would bounce up slower than this, it settles.
 const SOUL_SETTLE_SPEED: f32 = 1.0;
+/// How long a collected soul takes to swirl to the castle, however far away it is.
+pub const SWIRL_DURATION: f32 = 0.9;
+/// How far around the castle a soul travels on its way there, in radians.
+const SWIRL_ANGLE: f32 = 2.5;
+/// How much higher than a straight path a soul rises halfway.
+const SWIRL_LIFT: f32 = 1.5;
+/// Time between two souls that are released together, so they form a stream.
+pub const RELEASE_INTERVAL: f32 = 0.06;
 const SOUL_COLOR: Color = Color::srgb(0.55, 0.95, 0.90);
 const SOUL_SPRITE: &str = "sprites/coin.png";
 
@@ -62,9 +71,40 @@ pub struct Bouncing {
     pub velocity: Vec3,
 }
 
-/// The player character picked up a soul.
+/// A collected soul on its way to the castle. It's no longer a [`Soul`], so nobody can pick
+/// it up again.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Swirling {
+    from: Vec3,
+    /// Seconds since it took off. Negative while it's still waiting to.
+    elapsed: f32,
+}
+
+impl Swirling {
+    /// A soul that takes off from `from` after `delay` seconds.
+    fn new(from: Vec3, delay: f32) -> Self {
+        Self {
+            from,
+            elapsed: -delay,
+        }
+    }
+
+    fn position(&self) -> Vec3 {
+        let progress = (self.elapsed / SWIRL_DURATION).clamp(0.0, 1.0);
+        // It closes in slowly at first and then faster and faster, but rises right away, so
+        // it's above the castle's wall by the time it gets there.
+        let closing_in = progress * progress;
+        let rising = 1.0 - (1.0 - progress).powi(3);
+        let around = Quat::from_rotation_y(SWIRL_ANGLE * closing_in);
+        let along_ground = around * self.from.with_y(0.0) * (1.0 - closing_in);
+        let lift = SWIRL_LIFT * (progress * std::f32::consts::PI).sin();
+        along_ground.with_y(self.from.y.lerp(CASTLE_HEIGHT, rising) + lift)
+    }
+}
+
+/// A soul arrived at the castle and counts from now on.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SoulCollected;
+pub struct SoulArrived;
 
 /// Marks the on-screen soul counter.
 #[derive(Component)]
@@ -76,7 +116,7 @@ impl Plugin for SoulsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<MonsterKilled>()
-            .add_message::<SoulCollected>()
+            .add_message::<SoulArrived>()
             .init_resource::<Souls>()
             .add_systems(Startup, spawn_souls_text)
             .add_systems(OnEnter(GameState::Playing), reset_souls)
@@ -84,7 +124,7 @@ impl Plugin for SoulsPlugin {
                 Update,
                 (
                     drop_souls.in_set(GameSystems::Spawn),
-                    bounce_souls.in_set(GameSystems::Move),
+                    (bounce_souls, swirl_souls).in_set(GameSystems::Move),
                     (pull_souls, pick_up_souls)
                         .chain()
                         .after(GameSystems::Move)
@@ -95,10 +135,23 @@ impl Plugin for SoulsPlugin {
     }
 }
 
+/// A soul lying at `position`.
 pub fn soul(position: Vec3) -> impl Bundle {
+    (Soul, soul_body(position))
+}
+
+/// Number `index` of several souls released together at `position`, on its way to the castle.
+pub fn released_soul(position: Vec3, index: u32) -> impl Bundle {
+    let delay = index as f32 * RELEASE_INTERVAL;
+    (
+        Swirling::new(position.with_y(0.0), delay),
+        soul_body(position),
+    )
+}
+
+fn soul_body(position: Vec3) -> impl Bundle {
     (
         Name::new("Soul"),
-        Soul,
         RunScoped,
         Transform::from_translation(position.with_y(0.0)),
         UnitAppearance {
@@ -162,22 +215,40 @@ fn bounce_souls(
     }
 }
 
-/// The player character picks up every soul it touches.
+/// Moves collected souls toward the castle, and counts them when they arrive.
+fn swirl_souls(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut owned: ResMut<Souls>,
+    mut souls: Query<(Entity, &mut Transform, &mut Swirling)>,
+    mut arrived: MessageWriter<SoulArrived>,
+) {
+    for (soul, mut transform, mut swirling) in &mut souls {
+        swirling.elapsed += time.delta_secs();
+        transform.translation = swirling.position();
+        if swirling.elapsed >= SWIRL_DURATION {
+            commands.entity(soul).despawn();
+            owned.0 += SOUL_VALUE;
+            arrived.write(SoulArrived);
+        }
+    }
+}
+
+/// The player character picks up every soul it touches, and they swirl to the castle.
 pub fn pick_up_souls(
     mut commands: Commands,
-    mut owned: ResMut<Souls>,
     players: Query<(&Transform, &crate::collision::Collider), With<Player>>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
-    mut collected: MessageWriter<SoulCollected>,
 ) {
     for (player, collider) in &players {
         let reach = collider.radius + SOUL_RADIUS + PICKUP_REACH;
         for (soul, transform) in &souls {
             let distance = (transform.translation - player.translation).with_y(0.0);
             if distance.length_squared() < reach * reach {
-                commands.entity(soul).despawn();
-                owned.0 += SOUL_VALUE;
-                collected.write(SoulCollected);
+                commands
+                    .entity(soul)
+                    .remove::<Soul>()
+                    .insert(Swirling::new(transform.translation, 0.0));
             }
         }
     }
@@ -293,6 +364,17 @@ mod tests {
         panic!("souls never settled");
     }
 
+    fn owned(app: &App) -> u32 {
+        app.world().resource::<Souls>().0
+    }
+
+    /// Runs long enough for collected souls to arrive at the castle.
+    fn wait_for_arrival(app: &mut App) {
+        for _ in 0..(SWIRL_DURATION / 0.1) as u32 + 2 {
+            app.update();
+        }
+    }
+
     fn spawn_player_at(app: &mut App, position: Vec3) {
         app.world_mut().spawn((
             Player,
@@ -341,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn touching_a_soul_collects_it() {
+    fn a_touched_soul_swirls_to_the_castle_and_counts_once_on_arrival() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         kill_monster_at(&mut app, position);
@@ -350,16 +432,22 @@ mod tests {
         spawn_player_at(&mut app, position + Vec3::new(0.3, 0.0, 0.0));
         app.update();
 
-        assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
-        assert_eq!(
-            app.world()
-                .resource::<Messages<SoulCollected>>()
+        let elsewhere = vec![Vec3::new(-10.0, 0.0, 10.0)];
+        assert_eq!(souls(&mut app), elsewhere, "nobody can pick it up again");
+        assert_eq!(owned(&app), 0, "it doesn't count yet");
+
+        let mut arrivals = 0;
+        for _ in 0..30 {
+            app.update();
+            arrivals += app
+                .world()
+                .resource::<Messages<SoulArrived>>()
                 .iter_current_update_messages()
-                .count(),
-            1,
-            "reported for sound"
-        );
-        assert_eq!(souls(&mut app), vec![Vec3::new(-10.0, 0.0, 10.0)]);
+                .count();
+        }
+        assert_eq!(arrivals, 1);
+        assert_eq!(owned(&app), SOUL_VALUE);
+        assert_eq!(souls(&mut app), elsewhere);
     }
 
     #[test]
@@ -404,6 +492,50 @@ mod tests {
     }
 
     #[test]
+    fn souls_arrive_in_time_from_anywhere_and_never_pass_through_the_wall() {
+        use crate::castle::CASTLE_RADIUS;
+        // From right at the wall to the far edge of the plain.
+        for distance in [CASTLE_RADIUS + 0.4, 10.0, 60.0] {
+            let mut swirling = Swirling::new(Vec3::X * distance, 0.0);
+            assert_eq!(swirling.position(), Vec3::X * distance);
+            for step in 0..=100 {
+                swirling.elapsed = SWIRL_DURATION * step as f32 / 100.0;
+                let position = swirling.position();
+                assert!(
+                    position.with_y(0.0).length() >= CASTLE_RADIUS
+                        || position.y > CASTLE_HEIGHT - 1e-3,
+                    "{distance}: inside the castle at {position}"
+                );
+                if step == 100 {
+                    let top = Vec3::Y * CASTLE_HEIGHT;
+                    assert!(position.abs_diff_eq(top, 1e-3), "{position}");
+                }
+            }
+        }
+        const { assert!(SWIRL_DURATION <= 1.0) };
+    }
+
+    #[test]
+    fn souls_released_together_arrive_one_after_another() {
+        let mut app = app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            20,
+        )));
+        for index in 0..5 {
+            app.world_mut().spawn(released_soul(Vec3::X * 5.0, index));
+        }
+
+        let mut counts = Vec::new();
+        for _ in 0..100 {
+            app.update();
+            if counts.last() != Some(&owned(&app)) {
+                counts.push(owned(&app));
+            }
+        }
+        assert_eq!(counts, [0, 1, 2, 3, 4, 5].map(|count| count * SOUL_VALUE));
+    }
+
+    #[test]
     fn the_player_reaches_a_little_beyond_its_size_for_souls() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
@@ -416,6 +548,7 @@ mod tests {
             position + Vec3::X * (touching + PICKUP_REACH / 2.0),
         );
         app.update();
+        wait_for_arrival(&mut app);
 
         assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
     }
@@ -445,6 +578,7 @@ mod tests {
             app.update();
         }
 
+        wait_for_arrival(&mut app);
         assert_eq!(souls(&mut app), vec![far]);
         assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
     }
@@ -505,19 +639,11 @@ mod tests {
         });
         app.update();
         app.update();
-        assert_eq!(
-            *app.world().resource::<Souls>(),
-            Souls(0),
-            "not while bouncing"
-        );
+        assert_eq!(souls(&mut app).len(), 1, "not while bouncing");
 
         settle(&mut app);
         app.update();
-        assert_eq!(
-            *app.world().resource::<Souls>(),
-            Souls(SOUL_VALUE),
-            "once it settles"
-        );
+        assert!(souls(&mut app).is_empty(), "once it settles");
     }
 
     #[test]

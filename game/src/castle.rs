@@ -24,6 +24,7 @@ use crate::{
     monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
+    souls::SoulArrived,
     unit_info::Identity,
     upgrades::{Upgrade, level},
 };
@@ -57,6 +58,12 @@ const SHAKE_AMPLITUDE: f32 = 0.15;
 /// How fast the castle shakes, in radians per second.
 const SHAKE_SPEED: f32 = 60.0;
 
+/// How much brighter each arriving soul makes the castle glow. The glow goes from 0 to 1.
+const GLOW_PER_SOUL: f32 = 0.2;
+/// How fast the glow dims, per second.
+const GLOW_FADE: f32 = 1.2;
+/// The light added to the castle at full glow.
+const GLOW_COLOR: LinearRgba = LinearRgba::rgb(0.10, 0.45, 0.40);
 const CASTLE_COLOR: Color = Color::srgb(0.55, 0.52, 0.50);
 const HEALTH_BAR_WIDTH: f32 = 300.0;
 const HEALTH_BAR_HEIGHT: f32 = 14.0;
@@ -88,6 +95,10 @@ impl Default for CastleHit {
     }
 }
 
+/// How brightly the castle glows from the souls that just arrived, from 0 to 1.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct CastleGlow(pub f32);
+
 /// The inner, colored part of the castle's health bar.
 #[derive(Component)]
 pub struct HealthBarFill;
@@ -108,6 +119,7 @@ impl Plugin for CastlePlugin {
             .add_message::<MonsterKilled>()
             .add_message::<CastleFell>()
             .add_message::<Bought>()
+            .add_message::<SoulArrived>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
             .add_systems(OnEnter(GameState::Playing), reset_castle)
             .add_systems(
@@ -121,6 +133,7 @@ impl Plugin for CastlePlugin {
                     // shake still finish on the game over screen.
                     show_castle_hits.after(GameSystems::ResolveCollisions),
                     update_health_bar,
+                    glow_with_souls,
                     // After all movement, and before collisions, so that units are never
                     // seen inside the castle.
                     keep_friendly_units_outside
@@ -149,6 +162,7 @@ fn spawn_castle(
             Name::new("Castle"),
             Castle,
             Kills::default(),
+            CastleGlow::default(),
             Collider {
                 radius: CASTLE_RADIUS,
                 height: CASTLE_HEIGHT,
@@ -445,6 +459,27 @@ fn show_castle_hits(
     }
 }
 
+/// Makes the castle glow brighter with every soul that arrives, and dim again after.
+fn glow_with_souls(
+    time: Res<Time>,
+    mut arrived: MessageReader<SoulArrived>,
+    mut glows: Query<&mut CastleGlow>,
+    castle_materials: Res<CastleMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let gained = arrived.read().count() as f32 * GLOW_PER_SOUL;
+    for mut glow in &mut glows {
+        let brightness = (glow.0 - GLOW_FADE * time.delta_secs()).max(0.0) + gained;
+        // Changing a material has a cost, so leave it alone while nothing glows.
+        if !glow.set_if_neq(CastleGlow(brightness.min(1.0))) {
+            continue;
+        }
+        if let Some(mut material) = materials.get_mut(&castle_materials.normal) {
+            material.emissive = GLOW_COLOR * glow.0;
+        }
+    }
+}
+
 fn spawn_health_bar(mut commands: Commands) {
     commands
         .spawn((
@@ -698,6 +733,37 @@ mod tests {
                 kind: Some(MonsterKind::GreenSlime),
             }]
         );
+    }
+
+    #[test]
+    fn the_castle_glows_with_arriving_souls_and_dims_again() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        let glow = |app: &App| app.world().get::<CastleGlow>(castle).unwrap().0;
+        let light = |app: &App| {
+            let normal = &app.world().resource::<CastleMaterials>().normal;
+            let materials = app.world().resource::<Assets<StandardMaterial>>();
+            materials.get(normal).unwrap().emissive.green
+        };
+        assert_eq!(glow(&app), 0.0);
+
+        app.world_mut().write_message(SoulArrived);
+        app.update();
+        let one = glow(&app);
+        assert!(one > 0.0 && light(&app) > 0.0);
+
+        for _ in 0..20 {
+            app.world_mut().write_message(SoulArrived);
+        }
+        app.update();
+        assert!(glow(&app) > one);
+        assert!(glow(&app) <= 1.0, "it has a limit");
+
+        for _ in 0..200 {
+            app.update();
+        }
+        assert_eq!(glow(&app), 0.0);
+        assert_eq!(light(&app), 0.0);
     }
 
     #[test]

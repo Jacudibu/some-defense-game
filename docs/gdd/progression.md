@@ -5,7 +5,7 @@
 
 ## Summary
 
-How a run grows from a chalk circle under slime attack into a dark citadel under siege, what carries over to the next run, and how the game tells the story along the way. Nothing here is built yet.
+How a run grows from a chalk circle under slime attack into a dark citadel under siege, what carries over to the next run, and how the game tells the story along the way. Only the [storytelling](#storytelling) is built so far.
 
 ## Castle tiers
 

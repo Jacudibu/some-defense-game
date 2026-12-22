@@ -1,5 +1,6 @@
 //! Ghosts (see `docs/gdd/economy.md`): they gather souls on their own and bring them back
-//! to the castle. Those souls only count once they arrive there.
+//! to the castle. Near it, they release their souls, which swirl the rest of the way and count
+//! once they arrive.
 //!
 //! Each ghost heads for the nearest soul that no other ghost is heading for, and
 //! keeps collecting until it's full or no souls are left. Souls it walks over on the way
@@ -22,7 +23,7 @@ use crate::{
     configure_game_systems,
     movement::Velocity,
     shop::Purchases,
-    souls::{Bouncing, SOUL_RADIUS, SOUL_VALUE, Soul, Souls, pick_up_souls},
+    souls::{Bouncing, SOUL_RADIUS, Soul, pick_up_souls, released_soul},
     upgrades::{Upgrade, level, speed_factor},
 };
 
@@ -39,12 +40,6 @@ pub const GHOST_CAPACITY_PER_LEVEL: u32 = 1;
 const GHOST_COLOR: Color = Color::srgba(0.80, 0.85, 0.95, 0.6);
 /// How close to the castle wall a ghost has to be to unload.
 const UNLOAD_DISTANCE: f32 = 0.3;
-
-/// A ghost handed over its souls at the castle.
-#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HaulUnloaded {
-    pub souls: u32,
-}
 
 /// A ghost and what it's carrying.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -101,21 +96,19 @@ pub struct GhostsPlugin;
 impl Plugin for GhostsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
-        app.init_resource::<Souls>()
-            .add_message::<HaulUnloaded>()
-            .add_systems(
-                Update,
-                (
-                    (upgrade_ghost_capacity, steer_ghosts)
-                        .chain()
-                        .in_set(GameSystems::Steer),
-                    // After the player character, so that both never take the same soul.
-                    (collect_souls, unload_at_castle)
-                        .after(GameSystems::Move)
-                        .after(pick_up_souls)
-                        .before(GameSystems::Feedback),
-                ),
-            );
+        app.add_systems(
+            Update,
+            (
+                (upgrade_ghost_capacity, steer_ghosts)
+                    .chain()
+                    .in_set(GameSystems::Steer),
+                // After the player character, so that both never take the same soul.
+                (collect_souls, unload_at_castle)
+                    .after(GameSystems::Move)
+                    .after(pick_up_souls)
+                    .before(GameSystems::Feedback),
+            ),
+        );
     }
 }
 
@@ -223,21 +216,17 @@ fn collect_souls(
     }
 }
 
-/// Ghosts at the castle hand over what they carry, unless they're still collecting.
-fn unload_at_castle(
-    mut owned: ResMut<Souls>,
-    mut ghosts: Query<(&Transform, &mut Ghost)>,
-    mut unloaded: MessageWriter<HaulUnloaded>,
-) {
+/// Ghosts at the castle release what they carry, unless they're still collecting. The souls
+/// swirl the rest of the way on their own, one after another.
+fn unload_at_castle(mut commands: Commands, mut ghosts: Query<(&Transform, &mut Ghost)>) {
     for (transform, mut ghost) in &mut ghosts {
         let collecting = ghost.target.is_some() && !ghost.is_full();
         if ghost.carrying == 0 || collecting || !at_castle(transform.translation) {
             continue;
         }
-        owned.0 += ghost.carrying * SOUL_VALUE;
-        unloaded.write(HaulUnloaded {
-            souls: ghost.carrying,
-        });
+        for index in 0..ghost.carrying {
+            commands.spawn(released_soul(transform.translation, index));
+        }
         ghost.carrying = 0;
     }
 }
@@ -252,7 +241,7 @@ mod tests {
         monsters::monster,
         movement::MovementPlugin,
         random::GameRng,
-        souls::{SoulsPlugin, soul},
+        souls::{SOUL_VALUE, Souls, SoulsPlugin, soul},
     };
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
@@ -321,43 +310,14 @@ mod tests {
         assert_eq!(owned(&app), 0, "nothing counts before the ghost is back");
 
         run_until(&mut app, |app| carrying(app, ghost) == 0);
-        assert_eq!(owned(&app), 3 * SOUL_VALUE);
+        assert_eq!(owned(&app), 0, "nothing counts before the souls arrive");
         let position = app.world().get::<Transform>(ghost).unwrap().translation;
         assert!(at_castle(position));
-    }
 
-    fn unloads(app: &App) -> Vec<HaulUnloaded> {
-        app.world()
-            .resource::<Messages<HaulUnloaded>>()
-            .iter_current_update_messages()
-            .copied()
-            .collect()
-    }
-
-    #[test]
-    fn unloading_is_reported_once_per_trip() {
-        let mut app = app();
-        let ghost = spawn_ghost(&mut app);
-        for x in [-1.0, 1.0] {
-            app.world_mut().spawn(soul(Vec3::new(x, 0.0, 10.0)));
-        }
-
-        let mut reports = Vec::new();
-        for _ in 0..1000 {
-            app.update();
-            reports.extend(unloads(&app));
-            if owned(&app) > 0 {
-                break;
-            }
-        }
-        assert_eq!(reports, vec![HaulUnloaded { souls: 2 }]);
-
-        // Waiting at the castle empty-handed reports nothing.
-        for _ in 0..20 {
-            app.update();
-            assert!(unloads(&app).is_empty());
-        }
-        assert_eq!(carrying(&app, ghost), 0);
+        run_until(&mut app, |app| owned(app) == 3 * SOUL_VALUE);
+        // It can collect again.
+        app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 12.0)));
+        run_until(&mut app, |app| owned(app) == 4 * SOUL_VALUE);
     }
 
     #[test]
@@ -372,7 +332,7 @@ mod tests {
 
         run_until(&mut app, |app| carrying(app, ghost) == GHOST_CAPACITY);
         assert_eq!(souls_left(&mut app), 2);
-        run_until(&mut app, |app| owned(app) > 0);
+        run_until(&mut app, |app| owned(app) >= GHOST_CAPACITY * SOUL_VALUE);
         assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
     }
 
@@ -420,7 +380,7 @@ mod tests {
         let position = app.world().get::<Transform>(ghost).unwrap().translation;
         app.world_mut().spawn(soul(position + Vec3::Z * 1.5));
 
-        run_until(&mut app, |app| owned(app) > 0);
+        run_until(&mut app, |app| owned(app) >= GHOST_CAPACITY * SOUL_VALUE);
 
         assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
         assert!(

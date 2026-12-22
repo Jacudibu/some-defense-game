@@ -1,18 +1,25 @@
-//! Sound effects: a hit sound for every hit, and a soul sound for every soul the player picks
-//! up and for every haul a ghost brings to the castle. Each sound plays at a slightly random
-//! pitch, so repeated sounds don't feel mechanical.
+//! Sound effects: a hit sound for every hit, and a soul sound for every soul that arrives at
+//! the castle. Hits play at a slightly random pitch, so they don't feel mechanical. Souls
+//! arriving in quick succession climb a scale instead.
+
+use std::time::Duration;
 
 use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameSystems, combat::HitLanded, configure_game_systems, ghosts::HaulUnloaded, random::GameRng,
-    souls::SoulCollected,
+    GameSystems, combat::HitLanded, configure_game_systems, random::GameRng, souls::SoulArrived,
 };
 
 /// Sounds play at a random speed between 1 minus and 1 plus this. Playing faster also
 /// raises the pitch, so this varies the pitch by about the same amount.
 pub const PITCH_VARIATION: f32 = 0.1;
+
+/// The scale that souls climb, in semitones above the sound's own pitch. After the last step,
+/// it starts over.
+const SOUL_SCALE: [u8; 8] = [0, 2, 4, 7, 9, 12, 14, 16];
+/// A soul arriving at most this long after the last one plays the scale's next step.
+const SOUL_STREAK_GAP: Duration = Duration::from_millis(400);
 
 /// The loaded sound effects.
 #[derive(Resource, Debug, Clone)]
@@ -31,8 +38,7 @@ impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<HitLanded>()
-            .add_message::<SoulCollected>()
-            .add_message::<HaulUnloaded>()
+            .add_message::<SoulArrived>()
             .add_systems(Startup, load_sounds)
             .add_systems(Update, play_sounds.after(GameSystems::Feedback));
     }
@@ -58,25 +64,47 @@ fn load_sounds(
     });
 }
 
+/// How far up the scale the last souls got.
+#[derive(Default)]
+struct SoulStreak {
+    next_step: usize,
+    /// When the last soul arrived, in time since the game started.
+    last: Duration,
+}
+
+impl SoulStreak {
+    /// The playback speed for a soul arriving at `now`.
+    fn speed(&mut self, now: Duration) -> f32 {
+        if now.saturating_sub(self.last) > SOUL_STREAK_GAP {
+            self.next_step = 0;
+        }
+        self.last = now;
+        let semitones = SOUL_SCALE[self.next_step];
+        self.next_step = (self.next_step + 1) % SOUL_SCALE.len();
+        2f32.powf(f32::from(semitones) / 12.0)
+    }
+}
+
 fn play_sounds(
     mut commands: Commands,
     sounds: Option<Res<Sounds>>,
     mut rng: ResMut<GameRng>,
     mut hits: MessageReader<HitLanded>,
-    mut souls: MessageReader<SoulCollected>,
-    mut hauls: MessageReader<HaulUnloaded>,
+    mut souls: MessageReader<SoulArrived>,
+    time: Res<Time>,
+    mut streak: Local<SoulStreak>,
 ) {
     let Some(sounds) = sounds else {
         return;
     };
-    let to_play = hits
-        .read()
-        .map(|_| &sounds.hit)
-        .chain(souls.read().map(|_| &sounds.soul))
-        // For now, ghosts unloading use the soul sound too, once per trip.
-        .chain(hauls.read().map(|_| &sounds.soul));
-    for sound in to_play {
+    let hits = hits.read().map(|_| {
         let speed = rng.random_range(1.0 - PITCH_VARIATION..=1.0 + PITCH_VARIATION);
+        (&sounds.hit, speed)
+    });
+    let souls = souls
+        .read()
+        .map(|_| (&sounds.soul, streak.speed(time.elapsed())));
+    for (sound, speed) in hits.chain(souls) {
         commands.spawn((
             Name::new("Sound effect"),
             SoundEffect,
@@ -128,9 +156,9 @@ mod tests {
     }
 
     #[test]
-    fn picking_up_a_soul_plays_the_soul_sound() {
+    fn an_arriving_soul_plays_the_soul_sound() {
         let mut app = app();
-        app.world_mut().write_message(SoulCollected);
+        app.world_mut().write_message(SoulArrived);
         app.update();
 
         let soul = app.world().resource::<Sounds>().soul.clone();
@@ -144,17 +172,23 @@ mod tests {
     }
 
     #[test]
-    fn ghosts_unloading_play_the_soul_sound_once() {
-        let mut app = app();
-        app.world_mut().write_message(HaulUnloaded { souls: 5 });
-        app.update();
-
-        let soul = app.world().resource::<Sounds>().soul.clone();
-        let playing: Vec<_> = playing(&mut app)
-            .into_iter()
-            .map(|(sound, _)| sound)
+    fn souls_in_quick_succession_climb_a_scale() {
+        let mut streak = SoulStreak::default();
+        let start = Duration::from_secs(10);
+        let speeds: Vec<f32> = (0..SOUL_SCALE.len() as u32)
+            .map(|i| streak.speed(start + SOUL_STREAK_GAP / 2 * i))
             .collect();
-        assert_eq!(playing, vec![soul]);
+        assert_eq!(speeds[0], 1.0);
+        assert!(speeds.is_sorted_by(|a, b| a < b), "{speeds:?}");
+
+        let top = start + SOUL_STREAK_GAP / 2 * SOUL_SCALE.len() as u32;
+        assert_eq!(streak.speed(top), 1.0, "starts over after the top");
+        assert!(streak.speed(top + SOUL_STREAK_GAP / 2) > 1.0);
+        assert_eq!(
+            streak.speed(top + SOUL_STREAK_GAP * 3),
+            1.0,
+            "starts over after a pause"
+        );
     }
 
     #[test]

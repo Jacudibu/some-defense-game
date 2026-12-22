@@ -5,7 +5,7 @@ Every asset the game is still missing, so nothing gets forgotten while code move
 Assets live in `game/assets/`, stored with Git LFS.
 
 - **Sprites:** PNG pixel art in `sprites/`, loaded with nearest filtering. White or grey sprites get tinted with their unit's color. Each sprite's visible width sets its shadow size.
-- **Sounds:** mono OGG Vorbis in `sounds/`. Every sound plays at a slightly random pitch.
+- **Sounds:** mono OGG Vorbis in `sounds/`. Hits play at a slightly random pitch, and souls climb a scale.
 
 Each item names the file it should go in and what the game uses in the meantime.
 
@@ -20,7 +20,6 @@ Each item names the file it should go in and what the game uses in the meantime.
 
 ## Sounds
 
-- [ ] Collecting a soul: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now
+- [ ] A soul arriving at the castle: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now. Souls arriving in quick succession play it at rising pitches, up to about two and a half times as fast.
 - [ ] New wave: `sounds/wave.ogg`, silent for now. It plays when a wave is announced.
 - [ ] Castle hit: `sounds/castle_hit.ogg`, the hit sound for now
-- [ ] Ghost unloading at the castle: `sounds/unload.ogg`, the same sound as collecting a soul for now
