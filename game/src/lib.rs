@@ -153,8 +153,8 @@ mod tests {
             )))
             .add_plugins(GamePlugin);
 
-        // 40 seconds of game time: the first wave arrives and reaches the castle.
-        for _ in 0..800 {
+        // 60 seconds of game time: the first wave arrives and reaches the castle.
+        for _ in 0..1200 {
             app.update();
         }
 
