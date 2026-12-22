@@ -62,7 +62,6 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0022 A sound of its own for castle hits (needs a sound file)
 - 0023 A sound when collectors unload
 - 0024 A cap on stuck arrows
-- 0025 Monster hitbox matches its sprite
 - 0026 Castle upgrades: HP and thorns
 - 0027 Keyboard shortcuts for upgrades
 
