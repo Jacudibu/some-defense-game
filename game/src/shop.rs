@@ -2,6 +2,8 @@
 //! and upgrades at any time. Every purchase makes the next one of the same item more
 //! expensive. Each unit type has a column, with its upgrades below the unit's button.
 //!
+//! Some items need a certain castle tier. Until then, their buttons say which one.
+//!
 //! Buttons and keyboard shortcuts both send a [`Purchase`] message, and a single system
 //! decides whether the player can afford it.
 
@@ -23,7 +25,7 @@ use crate::{
     random::GameRng,
     skeleton_archers::random_skeleton_archer,
     souls::Souls,
-    tiers::CurrentTier,
+    tiers::{CurrentTier, Tier},
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -68,6 +70,14 @@ impl UnitKind {
             UnitKind::DeathKnight => 3,
             UnitKind::SkeletonArcher => 5,
             UnitKind::Ghost => 6,
+        }
+    }
+
+    /// The castle tier it needs. Archers need something to stand on.
+    pub fn required_tier(self) -> Tier {
+        match self {
+            UnitKind::DeathKnight | UnitKind::Ghost => Tier::RitualCircle,
+            UnitKind::SkeletonArcher => Tier::Tower,
         }
     }
 
@@ -125,6 +135,15 @@ impl ShopItem {
             ShopItem::NextTier => 0,
         }
     }
+
+    /// The castle tier it needs.
+    pub fn required_tier(self) -> Tier {
+        match self {
+            ShopItem::Unit(kind) => kind.required_tier(),
+            ShopItem::Upgrade(upgrade) => upgrade.required_tier(),
+            ShopItem::Repair | ShopItem::NextTier => Tier::default(),
+        }
+    }
 }
 
 /// The price of the next purchase of `item`, when it was bought `bought` times already.
@@ -163,7 +182,14 @@ fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Op
     }
 }
 
-/// The player wants to buy something. It's only bought if they can afford it.
+/// What still has to happen before `item` can be bought at all, or `None` if it's unlocked.
+fn missing_requirement(item: ShopItem, tier: CurrentTier) -> Option<String> {
+    let required = item.required_tier();
+    (tier.0 < required).then(|| format!("needs {}", required.definition().name))
+}
+
+/// The player wants to buy something. It's only bought if it's unlocked and they can
+/// afford it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Purchase(pub ShopItem);
 
@@ -239,7 +265,10 @@ fn buy(
         let Some(price) = current_price(item, &purchases, *tier) else {
             continue;
         };
-        if souls.0 < price || (item == ShopItem::Repair && !castle_repairable) {
+        if souls.0 < price
+            || (item == ShopItem::Repair && !castle_repairable)
+            || missing_requirement(item, *tier).is_some()
+        {
             continue;
         }
         souls.0 -= price;
@@ -342,20 +371,22 @@ fn button_name(item: ShopItem) -> String {
     }
 }
 
-/// What a button says, for an item that costs `price` and was bought `bought` times, while
-/// the castle has the given `tier`.
-fn button_label(item: ShopItem, bought: u32, price: u32, tier: CurrentTier) -> String {
-    match item {
-        ShopItem::Unit(kind) => format!("[{}] {}: {} souls", kind.key_label(), kind.name(), price),
-        ShopItem::Upgrade(upgrade) => {
-            format!("{} lv. {}: {} souls", upgrade.name(), bought + 1, price)
+/// What a button says, for an item that was bought `bought` times, while the castle has the
+/// given `tier`. `cost` is its price, or what's still missing to unlock it.
+fn button_label(item: ShopItem, bought: u32, cost: &str, tier: CurrentTier) -> String {
+    let name = match item {
+        ShopItem::Unit(kind) => format!("[{}] {}", kind.key_label(), kind.name()),
+        ShopItem::Upgrade(upgrade) if tier.0 < upgrade.required_tier() => {
+            upgrade.name().to_string()
         }
-        ShopItem::Repair => format!("Repair +{}: {} souls", crate::castle::REPAIR_AMOUNT, price),
+        ShopItem::Upgrade(upgrade) => format!("{} lv. {}", upgrade.name(), bought + 1),
+        ShopItem::Repair => format!("Repair +{}", crate::castle::REPAIR_AMOUNT),
         ShopItem::NextTier => {
-            let name = tier.0.next().map_or("", |next| next.definition().name);
-            format!("{name}: {price} souls")
+            let next = tier.0.next();
+            next.map_or("", |next| next.definition().name).to_string()
         }
-    }
+    };
+    format!("{name}: {cost}")
 }
 
 /// Whether the castle is damaged, so a repair would help.
@@ -363,8 +394,8 @@ fn can_repair(castles: &Query<&CastleHealth>) -> bool {
     castles.iter().any(|health| health.current < health.max)
 }
 
-/// Shows each button's current price, and disables the buttons the player can't afford, and
-/// the repair button while the castle is at full health. The button for the next tier
+/// Shows each button's current price, and disables the buttons the player can't afford or
+/// hasn't unlocked, and the repair button while the castle is at full health. The button for the next tier
 /// disappears after the last one.
 fn update_shop_buttons(
     mut commands: Commands,
@@ -398,7 +429,11 @@ fn update_shop_buttons(
             continue;
         };
         node.display = Display::Flex;
-        let affordable = souls.0 >= price && (item != ShopItem::Repair || castle_repairable);
+        let missing = missing_requirement(item, *tier);
+        let affordable = souls.0 >= price
+            && (item != ShopItem::Repair || castle_repairable)
+            && missing.is_none();
+        let cost = missing.unwrap_or_else(|| format!("{price} souls"));
 
         if affordable && disabled {
             commands.entity(button).remove::<InteractionDisabled>();
@@ -413,7 +448,7 @@ fn update_shop_buttons(
 
         for child in children.iter() {
             if let Ok((mut text, mut color)) = texts.get_mut(child) {
-                text.0 = button_label(item, purchases.bought(item), price, *tier);
+                text.0 = button_label(item, purchases.bought(item), &cost, *tier);
                 color.0 = if affordable {
                     TEXT_COLOR
                 } else {
@@ -429,12 +464,18 @@ mod tests {
     use super::*;
     use crate::{
         death_knights::DeathKnight, game_over::GameOverPlugin, skeleton_archers::SkeletonArcher,
-        souls::SoulsPlugin, tiers::Tier, waves::WavesPlugin,
+        souls::SoulsPlugin, tiers::StartingTier, waves::WavesPlugin,
     };
 
+    /// With everything unlocked.
     fn app() -> App {
+        app_at(Tier::Castle)
+    }
+
+    fn app_at(tier: Tier) -> App {
         let mut app = App::new();
-        app.insert_resource(GameRng::seeded(9))
+        app.insert_resource(StartingTier(tier))
+            .insert_resource(GameRng::seeded(9))
             .add_plugins((MinimalPlugins, SoulsPlugin, ShopPlugin))
             .init_resource::<ButtonInput<KeyCode>>();
         app.update();
@@ -686,7 +727,7 @@ mod tests {
 
     #[test]
     fn each_tier_can_be_bought_once_until_the_last() {
-        let mut app = app();
+        let mut app = app_at(Tier::RitualCircle);
         set_souls(&mut app, 10_000);
         app.update();
         for tier in &Tier::ALL[1..] {
@@ -717,5 +758,63 @@ mod tests {
             .find(|(button, _)| button.0 == ShopItem::NextTier)
             .map(|(_, node)| node.display);
         assert_eq!(hidden, Some(Display::None));
+    }
+
+    #[test]
+    fn locked_items_cant_be_bought_until_their_tier_is_reached() {
+        let mut app = app_at(Tier::RitualCircle);
+        set_souls(&mut app, 1000);
+        app.update();
+        let locked: [(ShopItem, &str); 3] = [
+            (
+                UnitKind::SkeletonArcher.into(),
+                "[2] Skeleton archer: needs Tower",
+            ),
+            (Upgrade::SkeletonArcherDamage.into(), "Damage: needs Tower"),
+            (Upgrade::CastleThorns.into(), "Thorns: needs Castle"),
+        ];
+        for (item, label) in locked {
+            assert_eq!(button_text(&mut app, item), (label.to_string(), true));
+            request(&mut app, item);
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit2);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        assert_eq!(souls(&app), 1000);
+        assert_eq!(count::<With<SkeletonArcher>>(&mut app), 0);
+
+        app.insert_resource(CurrentTier(Tier::Tower));
+        app.update();
+        assert!(!button_text(&mut app, UnitKind::SkeletonArcher).1);
+        assert!(button_text(&mut app, Upgrade::CastleThorns).1);
+        request(&mut app, UnitKind::SkeletonArcher);
+        assert_eq!(count::<With<SkeletonArcher>>(&mut app), 1);
+
+        app.insert_resource(CurrentTier(Tier::Castle));
+        app.update();
+        assert!(!button_text(&mut app, Upgrade::CastleThorns).1);
+    }
+
+    #[test]
+    fn a_new_run_locks_everything_again() {
+        let mut app = app_at(Tier::RitualCircle);
+        app.insert_resource(CurrentTier(Tier::Castle));
+        app.update();
+
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+
+        set_souls(&mut app, 1000);
+        app.update();
+        assert!(button_text(&mut app, UnitKind::SkeletonArcher).1);
+        assert!(button_text(&mut app, Upgrade::CastleThorns).1);
     }
 }

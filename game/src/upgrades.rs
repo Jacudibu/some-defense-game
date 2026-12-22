@@ -7,7 +7,10 @@
 //! keep track of it, and levels reset with a new run like unit prices do. Unit modules read
 //! the levels with [`level`] and apply them to their own stats.
 
-use crate::shop::{Purchases, UnitKind};
+use crate::{
+    shop::{Purchases, UnitKind},
+    tiers::Tier,
+};
 
 /// Who an upgrade improves. The shop has a column for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -90,6 +93,17 @@ impl Upgrade {
             Upgrade::PlayerMagnet => "Magnet",
             Upgrade::CastleHealth => "HP",
             Upgrade::CastleThorns => "Thorns",
+        }
+    }
+
+    /// The castle tier it needs.
+    pub fn required_tier(self) -> Tier {
+        match self {
+            Upgrade::CastleThorns => Tier::Castle,
+            _ => match self.owner() {
+                UpgradeOwner::Unit(kind) => kind.required_tier(),
+                UpgradeOwner::Player | UpgradeOwner::Castle => Tier::default(),
+            },
         }
     }
 
