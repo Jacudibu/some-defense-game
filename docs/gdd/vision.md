@@ -37,7 +37,7 @@ They also steer the dark lord with WASD. Early on, the dark lord matters a lot, 
 |---|---|---|
 | Dark lord | Wherever the player steers | Fights, collects souls, later casts skills |
 | Death knight | Spawns at a gate, then roams outside the castle | Runs into attackers on the plain. An unlockable upgrade lets death knights lead zombies (see [Combat](combat.md#commanders-and-underlings)) |
-| Skeleton archer | Spawns on and stays on the castle walls | Patrols the walls and throws bones at approaching attackers |
+| Skeleton archer | Stays inside the fortified circle, and later on top of the tower or castle walls | Patrols and throws bones at approaching attackers |
 | Ghost | Spawns at a gate | Collects souls, untouched by the fighting |
 | Attacker | Arrives from all sides | Swarms toward the castle, damages it on contact, leaves souls when killed |
 | Castle | Center of the plain | Starts as a ritual circle and grows in tiers (see [Progression](progression.md#castle-tiers)). Immovable. Has an HP bar, and the run ends when it reaches zero |

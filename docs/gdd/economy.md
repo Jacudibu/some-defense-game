@@ -13,7 +13,7 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: death knights, skeleton archers and ghosts. New units appear at the castle walls (skeleton archers) or gates (death knights and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
+Each button buys one more unit of a type: death knights, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (death knights and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
 
 ### Upgrades
 

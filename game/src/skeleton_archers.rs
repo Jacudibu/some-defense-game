@@ -1,7 +1,8 @@
 //! Skeleton archers and their bones (see `docs/gdd/combat.md`).
 //!
-//! Skeleton archers stand on top of the castle wall and walk along it. Whenever they have a
-//! bone ready and a monster is in range, they throw it in an arc, aimed at where the monster
+//! Skeleton archers walk around inside the fortified circle, and on top of the tower or the
+//! castle wall once there is one, which gives them more range. Whenever they have a bone ready
+//! and a monster is in range, they throw it in an arc, aimed at where the monster
 //! will be when the bone comes down. Bones fly at about the same speed along the ground,
 //! whatever the distance, with a little random variation. Bones only hit what they pass
 //! through on the way down (see ADR 0002). Bones spin while they fly. Bones that miss
@@ -27,8 +28,6 @@ use crate::{
     upgrades::{Upgrade, level, speed_factor},
 };
 
-/// Skeleton archers throw at monsters up to this far away on the ground, in world units.
-pub const SKELETON_ARCHER_RANGE: f32 = 14.0;
 /// Average time between two throws of the same skeleton archer.
 pub const SKELETON_ARCHER_FIRE_INTERVAL: Duration = Duration::from_millis(1200);
 /// Each reload takes the average time times a random factor between 1 minus and 1 plus
@@ -237,7 +236,9 @@ fn throw_bones(
     monsters: Query<(&Transform, Option<&Velocity>, Option<&Collider>), With<Monster>>,
     purchases: Option<Res<Purchases>>,
     mut rng: ResMut<GameRng>,
+    tier: Res<CurrentTier>,
 ) {
+    let range = tier.definition().archer_range;
     let purchases = purchases.as_deref();
     // A higher fire rate makes the next bone ready faster.
     let fire_rate = skeleton_archer_fire_rate_factor(purchases);
@@ -257,8 +258,7 @@ fn throw_bones(
                 )
             })
             .filter(|(monster, ..)| {
-                (monster - skeleton_archer).with_y(0.0).length_squared()
-                    < SKELETON_ARCHER_RANGE * SKELETON_ARCHER_RANGE
+                (monster - skeleton_archer).with_y(0.0).length_squared() < range * range
             })
             .min_by(|(a, ..), (b, ..)| {
                 a.distance_squared(skeleton_archer)
@@ -547,7 +547,7 @@ mod tests {
         app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
 
         // The slowest bone's flight to the edge of the range, and a little more.
-        let longest = SKELETON_ARCHER_RANGE / (BONE_SPEED * (1.0 - BONE_SPEED_VARIATION));
+        let longest = CASTLE.archer_range / (BONE_SPEED * (1.0 - BONE_SPEED_VARIATION));
         run_for(&mut app, Duration::from_secs_f32(longest + 0.2));
 
         let health = app.world().get::<Health>(monster).unwrap().0;
@@ -961,5 +961,38 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(damage, BONE_DAMAGE + 2.0 * BONE_DAMAGE_PER_LEVEL);
+    }
+
+    #[test]
+    fn archers_behind_the_fence_hit_near_and_far_monsters() {
+        let fence = &crate::tiers::FORTIFIED_CIRCLE;
+        let nearest = fence.radius + GREEN_SLIME.radius;
+        let farthest = fence.patrol_radius + fence.archer_range - 0.5;
+        for distance in [nearest, 6.0, 9.0, farthest] {
+            let mut app = app();
+            app.insert_resource(StartingTier(Tier::FortifiedCircle))
+                .add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
+            app.world_mut().spawn(skeleton_archer(0.0, 0.0, fence));
+            let monster = spawn_monster(&mut app, Vec3::X * distance);
+
+            run_for(&mut app, Duration::from_millis(1100));
+
+            let health = app.world().get::<Health>(monster).unwrap().0;
+            assert!(health < GREEN_SLIME.health, "missed at {distance}");
+        }
+    }
+
+    #[test]
+    fn the_tower_gives_archers_more_range() {
+        for (tier, throws) in [(Tier::FortifiedCircle, false), (Tier::Tower, true)] {
+            let mut app = app();
+            app.insert_resource(StartingTier(tier));
+            let definition = tier.definition();
+            app.world_mut().spawn(skeleton_archer(0.0, 0.0, definition));
+            let distance = definition.patrol_radius + 14.0;
+            spawn_monster(&mut app, Vec3::X * distance);
+            app.update();
+            assert_eq!(!bones(&mut app).is_empty(), throws, "{tier:?}");
+        }
     }
 }

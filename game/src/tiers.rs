@@ -31,6 +31,9 @@ pub struct TierDefinition {
     pub top: f32,
     /// Archers walk on a circle with this radius up there.
     pub patrol_radius: f32,
+    /// How far away on the ground archers hit monsters, in world units. They see farther from
+    /// higher up.
+    pub archer_range: f32,
     /// Maximum health, before upgrades.
     pub health: f32,
     /// How many souls it costs to move up to it.
@@ -52,6 +55,7 @@ pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
     blocks_units: false,
     top: 0.0,
     patrol_radius: 2.0,
+    archer_range: 12.0,
     health: 20.0,
     price: 0,
     boss: None,
@@ -66,6 +70,7 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     blocks_units: true,
     top: 0.0,
     patrol_radius: 2.4,
+    archer_range: 12.0,
     health: 30.0,
     price: 60,
     boss: Some(MonsterKind::SlimeKing),
@@ -80,6 +85,7 @@ pub const TOWER: TierDefinition = TierDefinition {
     blocks_units: true,
     top: 5.0,
     patrol_radius: 1.1,
+    archer_range: 16.0,
     health: 40.0,
     price: 150,
     boss: None,
@@ -94,6 +100,7 @@ pub const CASTLE: TierDefinition = TierDefinition {
     blocks_units: true,
     top: 3.0,
     patrol_radius: 3.4,
+    archer_range: 16.0,
     health: 60.0,
     price: 400,
     boss: None,
@@ -270,6 +277,7 @@ mod tests {
             assert!(bigger.health > smaller.health);
             assert!(bigger.price > smaller.price);
             assert!(bigger.view_height > smaller.view_height);
+            assert!(bigger.archer_range >= smaller.archer_range);
         }
     }
 

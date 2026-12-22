@@ -74,11 +74,11 @@ impl UnitKind {
         }
     }
 
-    /// The castle tier it needs. Archers need something to stand on.
+    /// The castle tier it needs. Archers need something to hide behind.
     pub fn required_tier(self) -> Tier {
         match self {
             UnitKind::DeathKnight | UnitKind::Ghost => Tier::RitualCircle,
-            UnitKind::SkeletonArcher => Tier::Tower,
+            UnitKind::SkeletonArcher => Tier::FortifiedCircle,
         }
     }
 
@@ -196,14 +196,14 @@ fn missing_requirement(
     tier: CurrentTier,
     defeated: &DefeatedBosses,
 ) -> Option<String> {
+    // These go on two lines, or they'd make their buttons too wide.
     if item == ShopItem::NextTier {
         let boss = tier.0.next()?.definition().boss?;
         let name = boss.definition().identities.names[0].replacen("The ", "the ", 1);
-        // On two lines, or it would be by far the widest button.
         return (!defeated.contains(boss)).then(|| format!("beat\n{name}"));
     }
     let required = item.required_tier();
-    (tier.0 < required).then(|| format!("needs {}", required.definition().name))
+    (tier.0 < required).then(|| format!("needs\n{}", required.definition().name))
 }
 
 /// The player wants to buy something. It's only bought if it's unlocked and they can
@@ -823,10 +823,13 @@ mod tests {
         let locked: [(ShopItem, &str); 3] = [
             (
                 UnitKind::SkeletonArcher.into(),
-                "[2] Skeleton archer: needs Tower",
+                "[2] Skeleton archer: needs\nFortified circle",
             ),
-            (Upgrade::SkeletonArcherDamage.into(), "Damage: needs Tower"),
-            (Upgrade::CastleThorns.into(), "Thorns: needs Castle"),
+            (
+                Upgrade::SkeletonArcherDamage.into(),
+                "Damage: needs\nFortified circle",
+            ),
+            (Upgrade::CastleThorns.into(), "Thorns: needs\nCastle"),
         ];
         for (item, label) in locked {
             assert_eq!(button_text(&mut app, item), (label.to_string(), true));
@@ -842,7 +845,7 @@ mod tests {
         assert_eq!(souls(&app), 1000);
         assert_eq!(count::<With<SkeletonArcher>>(&mut app), 0);
 
-        app.insert_resource(CurrentTier(Tier::Tower));
+        app.insert_resource(CurrentTier(Tier::FortifiedCircle));
         app.update();
         assert!(!button_text(&mut app, UnitKind::SkeletonArcher).1);
         assert!(button_text(&mut app, Upgrade::CastleThorns).1);
