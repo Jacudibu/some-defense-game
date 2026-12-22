@@ -48,7 +48,8 @@ pub struct UnitAppearance {
 /// centered on the entity's position and turned counterclockwise by an angle in radians.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub enum Pose {
-    /// Facing the camera, turned on screen.
+    /// Facing the camera, turned on screen. Close to the ground, it's lifted enough that no
+    /// part of it sinks in.
     Spinning(f32),
     /// Flat on the ground, turned around the vertical axis.
     Lying(f32),
@@ -278,21 +279,26 @@ fn spawn_visuals(
 /// on screen with an orthographic camera.
 fn face_camera(
     camera: Query<&Transform, (With<MainCamera>, Without<Billboard>)>,
-    units: Query<(&UnitAppearance, Option<&Pose>)>,
+    units: Query<(&UnitAppearance, &Transform, Option<&Pose>), Without<Billboard>>,
     mut billboards: Query<(&mut Transform, &ChildOf), With<Billboard>>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
     for (mut transform, child_of) in &mut billboards {
-        let Ok((appearance, pose)) = units.get(child_of.parent()) else {
+        let Ok((appearance, unit, pose)) = units.get(child_of.parent()) else {
             continue;
         };
         let size = appearance.size;
         *transform = match pose {
             None => upright_billboard(camera.rotation, size, 0.0),
             Some(Pose::Spinning(angle)) => {
-                centered(upright_billboard(camera.rotation, size, *angle), 0.0)
+                let quad = upright_billboard(camera.rotation, size, *angle);
+                // How far the quad reaches down from its center.
+                let reach = ((quad.rotation * Vec3::X).y.abs() * quad.scale.x
+                    + (quad.rotation * Vec3::Y).y.abs() * quad.scale.y)
+                    / 2.0;
+                centered(quad, (reach - unit.translation.y).max(0.0))
             }
             Some(Pose::Lying(angle)) => {
                 let flat = Quat::from_rotation_y(*angle)
@@ -772,6 +778,30 @@ mod tests {
             on_screen.normalize().abs_diff_eq(Vec2::NEG_X, 1e-4),
             "{on_screen}"
         );
+    }
+
+    #[test]
+    fn spinning_billboards_dont_sink_into_the_ground() {
+        let mut app = app();
+        for angle in [0.0, 0.8, 1.6, 2.9] {
+            let unit = app
+                .world_mut()
+                .spawn((
+                    Transform::default(),
+                    appearance(Color::WHITE),
+                    Pose::Spinning(angle),
+                ))
+                .id();
+            app.update();
+            app.update();
+
+            let quad = billboard(&app, unit);
+            let lowest = [(-0.5, 0.0), (0.5, 0.0), (-0.5, 1.0), (0.5, 1.0)]
+                .map(|(x, y)| quad_point(&app, quad, Vec2::new(x, y)).y)
+                .into_iter()
+                .fold(f32::MAX, f32::min);
+            assert!(lowest.abs() < 1e-4, "{angle}: {lowest}");
+        }
     }
 
     #[test]

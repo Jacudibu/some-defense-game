@@ -4,8 +4,8 @@
 //! bone ready and a monster is in range, they throw it in an arc, aimed at where the monster
 //! will be when the bone comes down. Bones fly at about the same speed along the ground,
 //! whatever the distance, with a little random variation. Bones only hit what they pass
-//! through on the way down (see ADR 0002). Bones spin while they fly. Bones that miss stay
-//! lying on the ground and no longer hit anything. They stay until too many have piled up,
+//! through on the way down (see ADR 0002). Bones spin while they fly. Bones that miss
+//! bounce a little, stay lying on the ground and no longer hit anything. They stay until too many have piled up,
 //! and then the oldest ones make room.
 
 use std::{collections::VecDeque, time::Duration};
@@ -67,6 +67,12 @@ pub const BONE_HEIGHT: f32 = 0.15;
 pub const MAX_LANDED_BONES: usize = 1000;
 /// How fast bones spin in flight, in radians per second. That's about two and a half turns.
 pub const BONE_SPIN_SPEED: f32 = 16.0;
+/// How much of its falling speed a bone keeps as upward speed when it bounces.
+pub const BONE_BOUNCINESS: f32 = 0.35;
+/// How much of its speed along the ground a bone keeps after each bounce.
+pub const BONE_BOUNCE_FRICTION: f32 = 0.4;
+/// Once a bone would bounce up slower than this, it settles.
+const BONE_SETTLE_SPEED: f32 = 1.2;
 const BONE_COLOR: Color = Color::srgb(0.90, 0.88, 0.80);
 /// Bones leave the hand this high above the skeleton archer's feet.
 const THROW_HEIGHT: f32 = 1.0;
@@ -301,24 +307,37 @@ fn spin_bones(time: Res<Time>, mut bones: Query<(&Velocity, &mut Pose), With<Bon
     }
 }
 
-/// Stops bones that reach the ground where they land. They lie flat, turned
-/// however they were spinning, and no longer collide with anything.
+/// Bones that reach the ground can no longer hit anything. They bounce a little, and then
+/// lie flat where they are, turned however they were spinning.
 fn land_bones(
     mut commands: Commands,
-    mut bones: Query<(Entity, &mut Transform, &mut Pose), (With<Bone>, Without<LandedBone>)>,
+    mut bones: Query<
+        (Entity, &mut Transform, &mut Velocity, &mut Pose),
+        (With<Bone>, Without<LandedBone>),
+    >,
     mut landed: ResMut<LandedBones>,
 ) {
-    for (bone, mut transform, mut pose) in &mut bones {
-        if transform.translation.y > 0.0 {
+    for (bone, mut transform, mut velocity, mut pose) in &mut bones {
+        if transform.translation.y > 0.0 || velocity.y > 0.0 {
             continue;
         }
         transform.translation.y = 0.0;
+        commands
+            .entity(bone)
+            .remove::<(Collider, Side, Projectile)>();
+
+        let up = -velocity.y * BONE_BOUNCINESS;
+        if up >= BONE_SETTLE_SPEED {
+            velocity.0 = (velocity.0 * BONE_BOUNCE_FRICTION).with_y(up);
+            continue;
+        }
+
         if let Pose::Spinning(angle) = *pose {
             *pose = Pose::Lying(angle);
         }
         commands
             .entity(bone)
-            .remove::<(Velocity, Collider, Side, Projectile)>()
+            .remove::<Velocity>()
             .insert(LandedBone);
         landed.0.push_back(bone);
         // Make room by removing the oldest.
@@ -609,7 +628,7 @@ mod tests {
                 BONE_DAMAGE,
             ))
             .id();
-        run_for(app, Duration::from_millis(300));
+        run_for(app, Duration::from_secs(1));
         bone
     }
 
@@ -656,6 +675,44 @@ mod tests {
 
         run_for(&mut app, Duration::from_millis(500));
         assert_eq!(pose(&app, bone), landed, "no longer spins");
+    }
+
+    #[test]
+    fn missed_bones_bounce_without_hitting_anything() {
+        let mut app = app();
+        app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
+        let bone = app
+            .world_mut()
+            .spawn(bone(
+                Vec3::new(5.0, 0.1, 0.0),
+                Vec3::new(1.0, -10.0, 0.0),
+                BONE_DAMAGE,
+            ))
+            .id();
+        let velocity = |app: &App| app.world().get::<Velocity>(bone).map(|v| v.0);
+        // The first frame has no time step, and the second takes it to the ground.
+        app.update();
+        app.update();
+        assert!(
+            velocity(&app).is_some_and(|velocity| velocity.y > 0.0),
+            "bounces up"
+        );
+
+        let monster = spawn_monster(&mut app, Vec3::new(5.0, 0.0, 0.0));
+        let mut highest: f32 = 0.0;
+        for _ in 0..100 {
+            app.update();
+            let position = app.world().get::<Transform>(bone).unwrap().translation;
+            highest = highest.max(position.y);
+        }
+
+        assert!((0.1..1.0).contains(&highest), "hops a little: {highest}");
+        assert_eq!(velocity(&app), None, "settles");
+        assert!(matches!(pose(&app, bone), Pose::Lying(_)));
+        assert_eq!(
+            app.world().get::<Health>(monster).unwrap().0,
+            GREEN_SLIME.health
+        );
     }
 
     #[test]
@@ -747,7 +804,8 @@ mod tests {
         let landing = |x: f32| {
             bone(
                 Vec3::new(x, 0.0, 0.0),
-                Vec3::new(1.0, -5.0, 0.0),
+                // Too slow to bounce.
+                Vec3::new(1.0, -1.0, 0.0),
                 BONE_DAMAGE,
             )
         };
