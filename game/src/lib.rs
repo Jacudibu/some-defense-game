@@ -4,6 +4,7 @@
 
 use bevy::{prelude::*, state::app::StatesPlugin};
 
+pub mod announcements;
 pub mod billboard;
 pub mod castle;
 pub mod collision;
@@ -49,6 +50,7 @@ impl Plugin for GamePlugin {
         app.add_plugins((
             monsters::MonstersPlugin,
             waves::WavesPlugin,
+            announcements::AnnouncementsPlugin,
             player::PlayerPlugin,
             death_knights::DeathKnightsPlugin,
             skeleton_archers::SkeletonArchersPlugin,

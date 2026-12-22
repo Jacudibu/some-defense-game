@@ -1,0 +1,275 @@
+//! Announces every wave with a large title that fades in and out (see
+//! `docs/gdd/progression.md`). Waves that bring a new kind of monster have their own title,
+//! and all others draw a random one.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use rand::RngExt;
+
+use crate::{
+    GameState, GameSystems, configure_game_systems, monster_kinds::MonsterKind, random::GameRng,
+    waves::Waves,
+};
+
+/// How long an announcement stays on screen, including fading in and out.
+pub const ANNOUNCEMENT_DURATION: Duration = Duration::from_millis(4000);
+const FADE_IN: Duration = Duration::from_millis(300);
+const FADE_OUT: Duration = Duration::from_millis(1200);
+const SHADOW_ALPHA: f32 = 0.6;
+
+/// Titles for waves that bring nothing new, except more.
+const TITLES: &[&str] = &[
+    "They Brought Friends",
+    "More of the Same, but More",
+    "The Pond Must Be Empty by Now",
+    "A Damp Surprise",
+    "Nature Is Upset",
+    "The Swamp Sends Its Regards",
+    "Somebody Tell Them We're Closed",
+    "Slightly Too Many",
+    "Peace Talks Have Failed",
+    "Please Mind the Puddles",
+    "Not the Candles Again",
+    "They Know Where You Live",
+    "It's Getting Sticky",
+    "Evil Never Sleeps, Unfortunately",
+    "This Is About the Circle, Isn't It",
+    "An Unreasonable Amount of Wildlife",
+];
+
+/// A wave's announcement on screen, and how long it has been there.
+#[derive(Component, Debug)]
+pub struct Announcement(Timer);
+
+/// What was announced last this run.
+#[derive(Resource, Debug, Default)]
+struct LastAnnounced {
+    wave: u32,
+    title: &'static str,
+}
+
+pub struct AnnouncementsPlugin;
+
+impl Plugin for AnnouncementsPlugin {
+    fn build(&self, app: &mut App) {
+        configure_game_systems(app);
+        app.init_resource::<LastAnnounced>()
+            .add_systems(OnEnter(GameState::Playing), forget_announcements)
+            .add_systems(
+                Update,
+                (announce_waves, fade_announcements)
+                    .chain()
+                    .in_set(GameSystems::Feedback),
+            );
+    }
+}
+
+/// The title of wave `wave`: its own if it brings a new kind of monster, or else a random
+/// one other than `last`.
+fn wave_title(wave: u32, last: &str, rng: &mut GameRng) -> &'static str {
+    let debut = MonsterKind::ALL
+        .into_iter()
+        .map(MonsterKind::definition)
+        .find(|definition| definition.first_wave == wave);
+    if let Some(definition) = debut {
+        return definition.debut_title;
+    }
+    let titles: Vec<&'static str> = TITLES
+        .iter()
+        .copied()
+        .filter(|title| *title != last)
+        .collect();
+    titles[rng.random_range(0..titles.len())]
+}
+
+/// A new run announces its waves from the start.
+fn forget_announcements(mut last: ResMut<LastAnnounced>) {
+    *last = LastAnnounced::default();
+}
+
+/// Shows each new wave's announcement, in place of the previous one if that's still there.
+fn announce_waves(
+    mut commands: Commands,
+    waves: Res<Waves>,
+    mut last: ResMut<LastAnnounced>,
+    mut rng: ResMut<GameRng>,
+    previous: Query<Entity, With<Announcement>>,
+) {
+    if waves.number == 0 || waves.number == last.wave {
+        return;
+    }
+    for announcement in &previous {
+        commands.entity(announcement).despawn();
+    }
+    let title = wave_title(waves.number, last.title, &mut rng);
+    *last = LastAnnounced {
+        wave: waves.number,
+        title,
+    };
+
+    // It starts out invisible and fades in.
+    let line = |text: String, size: f32| {
+        (
+            Text::new(text),
+            TextFont::from_font_size(size),
+            TextLayout::justify(Justify::Center),
+            TextColor(Color::WHITE.with_alpha(0.0)),
+            TextShadow {
+                offset: Vec2::splat(2.0),
+                color: Color::BLACK.with_alpha(0.0),
+            },
+        )
+    };
+    commands.spawn((
+        Name::new("Wave announcement"),
+        Announcement(Timer::new(ANNOUNCEMENT_DURATION, TimerMode::Once)),
+        DespawnOnExit(GameState::Playing),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Percent(14.0),
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(4.0),
+            ..default()
+        },
+        children![
+            line(format!("Wave {}", waves.number), 22.0),
+            line(title.to_string(), 36.0),
+        ],
+    ));
+}
+
+/// How visible an announcement is after `elapsed`, from 0 to 1.
+fn visibility(elapsed: Duration) -> f32 {
+    let fade_in = elapsed.div_duration_f32(FADE_IN);
+    let fade_out = ANNOUNCEMENT_DURATION
+        .saturating_sub(elapsed)
+        .div_duration_f32(FADE_OUT);
+    fade_in.min(fade_out).clamp(0.0, 1.0)
+}
+
+fn fade_announcements(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut announcements: Query<(Entity, &mut Announcement, &Children)>,
+    mut lines: Query<(&mut TextColor, &mut TextShadow)>,
+) {
+    for (entity, mut announcement, children) in &mut announcements {
+        if announcement.0.tick(time.delta()).is_finished() {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let alpha = visibility(announcement.0.elapsed());
+        for child in children.iter() {
+            if let Ok((mut color, mut shadow)) = lines.get_mut(child) {
+                color.0.set_alpha(alpha);
+                shadow.color.set_alpha(alpha * SHADOW_ALPHA);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waves::{WAVE_INTERVAL, WavesPlugin};
+    use bevy::time::TimeUpdateStrategy;
+
+    const FRAME: Duration = Duration::from_millis(100);
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(3))
+            .add_plugins((MinimalPlugins, WavesPlugin, AnnouncementsPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+        app
+    }
+
+    fn run_for(app: &mut App, duration: Duration) {
+        for _ in 0..duration.div_duration_f32(FRAME).ceil() as u32 {
+            app.update();
+        }
+    }
+
+    /// The lines of all announcements on screen.
+    fn announced(app: &mut App) -> Vec<String> {
+        let children: Vec<Entity> = app
+            .world_mut()
+            .query_filtered::<&Children, With<Announcement>>()
+            .iter(app.world())
+            .flat_map(|children| children.to_vec())
+            .collect();
+        children
+            .into_iter()
+            .map(|line| app.world().get::<Text>(line).unwrap().0.clone())
+            .collect()
+    }
+
+    #[test]
+    fn waves_with_a_new_kind_have_their_own_title() {
+        let mut rng = GameRng::seeded(1);
+        for kind in MonsterKind::ALL {
+            let definition = kind.definition();
+            assert_eq!(
+                wave_title(definition.first_wave, "", &mut rng),
+                definition.debut_title
+            );
+            assert!(!TITLES.contains(&definition.debut_title));
+        }
+    }
+
+    #[test]
+    fn titles_dont_repeat_back_to_back() {
+        let mut rng = GameRng::seeded(1);
+        let mut last = "";
+        for wave in 1..500 {
+            let title = wave_title(wave, last, &mut rng);
+            assert_ne!(title, last, "wave {wave}");
+            last = title;
+        }
+    }
+
+    #[test]
+    fn a_wave_is_announced_and_the_announcement_goes_away() {
+        let mut app = app();
+        run_for(&mut app, Duration::from_secs(1));
+        let title = MonsterKind::GreenSlime.definition().debut_title;
+        assert_eq!(announced(&mut app), ["Wave 1", title]);
+
+        run_for(&mut app, ANNOUNCEMENT_DURATION);
+        assert!(announced(&mut app).is_empty());
+
+        run_for(&mut app, WAVE_INTERVAL - ANNOUNCEMENT_DURATION);
+        assert_eq!(announced(&mut app)[0], "Wave 2");
+    }
+
+    #[test]
+    fn announcements_fade_in_and_out() {
+        assert_eq!(visibility(Duration::ZERO), 0.0);
+        assert_eq!(visibility(ANNOUNCEMENT_DURATION / 2), 1.0);
+        let fading = visibility(ANNOUNCEMENT_DURATION - FADE_OUT / 2);
+        assert!((fading - 0.5).abs() < 1e-3, "{fading}");
+        assert_eq!(visibility(ANNOUNCEMENT_DURATION), 0.0);
+    }
+
+    #[test]
+    fn a_new_run_announces_the_first_wave_again() {
+        let mut app = app();
+        run_for(&mut app, Duration::from_secs(1));
+
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+            if state == GameState::GameOver {
+                assert!(announced(&mut app).is_empty(), "gone with the castle");
+            }
+        }
+        app.update();
+
+        assert_eq!(announced(&mut app)[0], "Wave 1");
+    }
+}

@@ -21,5 +21,6 @@ Each item names the file it should go in and what the game uses in the meantime.
 ## Sounds
 
 - [ ] Collecting a soul: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now
+- [ ] New wave: `sounds/wave.ogg`, silent for now. It plays when a wave is announced.
 - [ ] Castle hit: `sounds/castle_hit.ogg`, the hit sound for now
 - [ ] Ghost unloading at the castle: `sounds/unload.ogg`, the same sound as collecting a soul for now

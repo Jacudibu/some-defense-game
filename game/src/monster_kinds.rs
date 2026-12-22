@@ -29,6 +29,8 @@ pub struct MonsterDefinition {
     pub height: f32,
     /// The first wave it can appear in. Waves start at 1.
     pub first_wave: u32,
+    /// How its first wave is announced.
+    pub debut_title: &'static str,
 }
 
 const SLIME_SPRITE: &str = "sprites/slime.png";
@@ -49,6 +51,7 @@ pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     radius: SLIME_RADIUS,
     height: SLIME_HEIGHT,
     first_wave: 1,
+    debut_title: "Something Green This Way Comes",
 };
 
 pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
@@ -57,6 +60,7 @@ pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
     health: 5.0,
     souls: 2,
     first_wave: 3,
+    debut_title: "Now Also Available in Red",
     ..GREEN_SLIME
 };
 
@@ -66,6 +70,7 @@ pub const BLUE_SLIME: MonsterDefinition = MonsterDefinition {
     health: 7.0,
     souls: 3,
     first_wave: 6,
+    debut_title: "The Blue Ones Are Worse",
     ..GREEN_SLIME
 };
 
