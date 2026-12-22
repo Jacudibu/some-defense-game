@@ -204,6 +204,19 @@ fn patrol(time: Res<Time>, mut archers: Query<(&mut Archer, &mut Transform)>) {
     }
 }
 
+/// How much more often than the base fire rate archers shoot, with the current upgrades.
+pub fn archer_fire_rate_factor(purchases: Option<&Purchases>) -> f32 {
+    speed_factor(
+        level(purchases, Upgrade::ArcherFireRate),
+        ARCHER_FIRE_RATE_PER_LEVEL,
+    )
+}
+
+/// The damage of an arrow, with the current upgrades.
+pub fn arrow_damage(purchases: Option<&Purchases>) -> f32 {
+    ARROW_DAMAGE + level(purchases, Upgrade::ArcherDamage) as f32 * ARROW_DAMAGE_PER_LEVEL
+}
+
 fn shoot(
     mut commands: Commands,
     time: Res<Time>,
@@ -214,12 +227,8 @@ fn shoot(
 ) {
     let purchases = purchases.as_deref();
     // A higher fire rate makes bows reload faster.
-    let fire_rate = speed_factor(
-        level(purchases, Upgrade::ArcherFireRate),
-        ARCHER_FIRE_RATE_PER_LEVEL,
-    );
-    let damage =
-        ARROW_DAMAGE + level(purchases, Upgrade::ArcherDamage) as f32 * ARROW_DAMAGE_PER_LEVEL;
+    let fire_rate = archer_fire_rate_factor(purchases);
+    let damage = arrow_damage(purchases);
     for (transform, mut reload) in &mut archers {
         if !reload.0.tick(time.delta().mul_f32(fire_rate)).is_finished() {
             continue;

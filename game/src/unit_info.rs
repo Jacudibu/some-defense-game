@@ -1,0 +1,446 @@
+//! Every unit has a name and an age. Hovering the mouse over a unit shows a small panel in
+//! the top left with who it is and its stats.
+//!
+//! Units are what [`unit_sizes`](crate::unit_sizes) treats as units: everything with a look
+//! and a collider, except projectiles. Coins and arrows have no names.
+
+use bevy::{prelude::*, window::PrimaryWindow};
+use rand::RngExt;
+
+use crate::{
+    archers::{ARCHER_FIRE_INTERVAL, ARCHER_PATROL_SPEED, ARCHER_RANGE, Archer},
+    archers::{archer_fire_rate_factor, arrow_damage},
+    billboard::{Billboard, UnitAppearance},
+    castle::MONSTER_CASTLE_DAMAGE,
+    collectors::{Collector, collector_speed},
+    collision::{Collider, Side},
+    combat::{Damage, Health, Projectile},
+    knights::{KNIGHT_SPEED, Knight, knight_speed_factor},
+    monsters::{MONSTER_HEALTH, MONSTER_SPEED, Monster},
+    player::{Player, player_speed},
+    random::{GameRng, RandomPlugin},
+    scene::MainCamera,
+    shop::Purchases,
+};
+
+/// Names for the castle's defenders.
+const DEFENDER_NAMES: &[&str] = &[
+    "Grimbold",
+    "Morwen",
+    "Vexley",
+    "Mordrac",
+    "Hexa",
+    "Bonewright",
+    "Sable",
+    "Duskwin",
+    "Malgrim",
+    "Ravenna",
+    "Skarn",
+    "Wormwood",
+    "Nyx",
+    "Grizelda",
+    "Thorne",
+    "Belladon",
+];
+/// Names for the attackers.
+const ATTACKER_NAMES: &[&str] = &[
+    "Bob", "Gerald", "Hilda", "Tobias", "Martha", "Pip", "Wilfred", "Agnes", "Barnaby", "Edna",
+    "Cuthbert", "Mabel", "Ned", "Prudence", "Osric", "Winnie",
+];
+/// Ages of defenders, in years. Some of them have been around for a while.
+const DEFENDER_AGES: std::ops::RangeInclusive<u32> = 18..=666;
+/// Ages of attackers, in years.
+const ATTACKER_AGES: std::ops::RangeInclusive<u32> = 16..=80;
+
+/// Who a unit is.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub age: u32,
+}
+
+/// The unit under the mouse cursor, if any.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HoveredUnit(pub Option<Entity>);
+
+/// The panel showing the hovered unit.
+#[derive(Component)]
+pub struct UnitInfoPanel;
+
+pub struct UnitInfoPlugin;
+
+impl Plugin for UnitInfoPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<RandomPlugin>() {
+            app.add_plugins(RandomPlugin);
+        }
+        app.init_resource::<HoveredUnit>()
+            .add_observer(name_new_units)
+            .add_systems(Startup, spawn_panel)
+            .add_systems(
+                PostUpdate,
+                find_hovered_unit.after(TransformSystems::Propagate),
+            )
+            .add_systems(Update, show_hovered_unit);
+    }
+}
+
+/// Gives a new unit a random name and age, fitting its side.
+fn name_new_units(
+    add: On<Add<UnitAppearance>>,
+    mut commands: Commands,
+    units: Query<&Side, (With<Collider>, Without<Projectile>)>,
+    mut rng: ResMut<GameRng>,
+) {
+    let Ok(side) = units.get(add.entity) else {
+        return;
+    };
+    let (names, ages) = match side {
+        Side::Monster => (ATTACKER_NAMES, ATTACKER_AGES),
+        Side::Player | Side::Neutral => (DEFENDER_NAMES, DEFENDER_AGES),
+    };
+    let name = names[rng.random_range(0..names.len())].to_string();
+    let age = rng.random_range(ages);
+    commands.entity(add.entity).insert(Identity { name, age });
+}
+
+/// Finds the frontmost unit whose billboard the `ray` passes through. Billboards are quads
+/// reaching from -0.5 to 0.5 across and from 0 to 1 up in their own space.
+pub fn unit_under_ray(
+    ray: Ray3d,
+    billboards: impl IntoIterator<Item = (Entity, GlobalTransform)>,
+) -> Option<Entity> {
+    let mut nearest = None;
+    for (unit, transform) in billboards {
+        let to_local = transform.affine().inverse();
+        let origin = to_local.transform_point3(ray.origin);
+        let direction = to_local.transform_vector3(*ray.direction);
+        if direction.z.abs() < 1e-6 {
+            continue;
+        }
+        // Along the ray, the same distance in local space as in the world.
+        let distance = -origin.z / direction.z;
+        let hit = origin + direction * distance;
+        let inside = hit.x.abs() <= 0.5 && (0.0..=1.0).contains(&hit.y);
+        if inside && distance >= 0.0 && nearest.is_none_or(|(_, best)| distance < best) {
+            nearest = Some((unit, distance));
+        }
+    }
+    nearest.map(|(unit, _)| unit)
+}
+
+fn find_hovered_unit(
+    mut hovered: ResMut<HoveredUnit>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    billboards: Query<(&GlobalTransform, &ChildOf), With<Billboard>>,
+    units: Query<(), With<Identity>>,
+) {
+    let ray = windows
+        .single()
+        .ok()
+        .and_then(Window::cursor_position)
+        .zip(cameras.single().ok())
+        .and_then(|(cursor, (camera, transform))| camera.viewport_to_world(transform, cursor).ok());
+    let unit = ray.and_then(|ray| {
+        let candidates = billboards
+            .iter()
+            .filter(|(_, child_of)| units.contains(child_of.parent()))
+            .map(|(transform, child_of)| (child_of.parent(), *transform));
+        unit_under_ray(ray, candidates)
+    });
+    hovered.set_if_neq(HoveredUnit(unit));
+}
+
+fn spawn_panel(mut commands: Commands) {
+    commands.spawn((
+        Name::new("Unit info"),
+        UnitInfoPanel,
+        Text::new(""),
+        TextFont::from_font_size(14.0),
+        Node {
+            position_type: PositionType::Absolute,
+            // Below the wave counter.
+            top: Val::Px(44.0),
+            left: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(8.0)),
+            border_radius: BorderRadius::all(Val::Px(6.0)),
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+    ));
+}
+
+/// What kind of unit something is, as shown in the panel.
+fn kind_name(
+    entity: Entity,
+    kinds: &Query<(
+        Has<Player>,
+        Has<Knight>,
+        Has<Archer>,
+        Has<Collector>,
+        Has<Monster>,
+    )>,
+) -> &'static str {
+    match kinds.get(entity) {
+        Ok((true, ..)) => "Dark lord",
+        Ok((_, true, ..)) => "Knight",
+        Ok((_, _, true, ..)) => "Archer",
+        Ok((.., true, _)) => "Collector",
+        Ok((.., true)) => "Monster",
+        _ => "Unit",
+    }
+}
+
+/// The panel's lines for a unit.
+fn describe(
+    unit: Entity,
+    purchases: Option<&Purchases>,
+    identities: &Query<&Identity>,
+    kinds: &Query<(
+        Has<Player>,
+        Has<Knight>,
+        Has<Archer>,
+        Has<Collector>,
+        Has<Monster>,
+    )>,
+    stats: &Query<(Option<&Health>, Option<&Damage>, Option<&Collector>)>,
+) -> Option<String> {
+    let identity = identities.get(unit).ok()?;
+    let (health, damage, collector) = stats.get(unit).ok()?;
+    let (player, knight, archer, _, monster) = kinds.get(unit).ok()?;
+    let mut lines = vec![
+        format!("{}, {}", identity.name, kind_name(unit, kinds)),
+        format!("Age: {}", identity.age),
+        match health {
+            Some(health) => format!("HP: {} / {}", health.0, MONSTER_HEALTH),
+            None => "HP: can't be killed".to_string(),
+        },
+    ];
+
+    let damage = if monster {
+        Some(MONSTER_CASTLE_DAMAGE)
+    } else if archer {
+        Some(arrow_damage(purchases))
+    } else {
+        damage.map(|damage| damage.0)
+    };
+    lines.push(damage.map_or("Damage: none".to_string(), |damage| {
+        format!("Damage: {damage}")
+    }));
+
+    let speed = if player {
+        player_speed(purchases)
+    } else if knight {
+        KNIGHT_SPEED * knight_speed_factor(purchases)
+    } else if archer {
+        ARCHER_PATROL_SPEED
+    } else if collector.is_some() {
+        collector_speed(purchases)
+    } else {
+        MONSTER_SPEED
+    };
+    lines.push(format!("Speed: {speed:.1}"));
+
+    if archer {
+        let shots_per_second =
+            archer_fire_rate_factor(purchases) / ARCHER_FIRE_INTERVAL.as_secs_f32();
+        lines.push(format!("Fire rate: {shots_per_second:.2} per second"));
+        lines.push(format!("Range: {ARCHER_RANGE}"));
+    }
+    if let Some(collector) = collector {
+        lines.push(format!(
+            "Carrying: {} / {} coins",
+            collector.carrying, collector.capacity
+        ));
+    }
+    Some(lines.join("\n"))
+}
+
+/// Shows the hovered unit's panel, or hides it when the mouse isn't over a unit.
+fn show_hovered_unit(
+    hovered: Res<HoveredUnit>,
+    purchases: Option<Res<Purchases>>,
+    identities: Query<&Identity>,
+    kinds: Query<(
+        Has<Player>,
+        Has<Knight>,
+        Has<Archer>,
+        Has<Collector>,
+        Has<Monster>,
+    )>,
+    stats: Query<(Option<&Health>, Option<&Damage>, Option<&Collector>)>,
+    mut panels: Query<(&mut Text, &mut Node), With<UnitInfoPanel>>,
+) {
+    let description = hovered
+        .0
+        .and_then(|unit| describe(unit, purchases.as_deref(), &identities, &kinds, &stats));
+    for (mut text, mut node) in &mut panels {
+        match &description {
+            Some(description) => {
+                if text.0 != *description {
+                    text.0.clone_from(description);
+                }
+                node.display = Display::Flex;
+            }
+            None => node.display = Display::None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        archers::{ARROW_DAMAGE, arrow},
+        gold::coin,
+        knights::{KNIGHT_DAMAGE, knight},
+        monsters::monster,
+    };
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(8))
+            .add_plugins((MinimalPlugins, UnitInfoPlugin));
+        app.update();
+        app
+    }
+
+    fn identity(app: &App, entity: Entity) -> Option<&Identity> {
+        app.world().get::<Identity>(entity)
+    }
+
+    #[test]
+    fn units_get_a_name_and_age_that_fit_their_side() {
+        let mut app = app();
+        let defender = app.world_mut().spawn(knight(Vec3::ZERO)).id();
+        let attacker = app.world_mut().spawn(monster(Vec3::ZERO)).id();
+
+        let defender = identity(&app, defender).unwrap();
+        assert!(DEFENDER_NAMES.contains(&defender.name.as_str()));
+        assert!(DEFENDER_AGES.contains(&defender.age));
+        let attacker = identity(&app, attacker).unwrap();
+        assert!(ATTACKER_NAMES.contains(&attacker.name.as_str()));
+        assert!(ATTACKER_AGES.contains(&attacker.age));
+    }
+
+    #[test]
+    fn coins_and_arrows_have_no_names() {
+        let mut app = app();
+        let coin = app.world_mut().spawn(coin(Vec3::ZERO)).id();
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(Vec3::Y, Vec3::X, ARROW_DAMAGE))
+            .id();
+
+        assert!(identity(&app, coin).is_none());
+        assert!(identity(&app, arrow).is_none());
+    }
+
+    /// A billboard 1 wide and 2 tall, standing at `position` and facing +Z.
+    fn billboard_at(position: Vec3) -> GlobalTransform {
+        GlobalTransform::from(
+            Transform::from_translation(position).with_scale(Vec3::new(1.0, 2.0, 1.0)),
+        )
+    }
+
+    fn ray(origin: Vec3) -> Ray3d {
+        Ray3d::new(origin, Dir3::NEG_Z)
+    }
+
+    #[test]
+    fn the_ray_finds_the_unit_whose_billboard_it_passes_through() {
+        let front = Entity::from_raw_u32(1).unwrap();
+        let back = Entity::from_raw_u32(2).unwrap();
+        let billboards = || {
+            [
+                (back, billboard_at(Vec3::new(0.0, 0.0, -3.0))),
+                (front, billboard_at(Vec3::new(0.3, 0.0, 0.0))),
+            ]
+        };
+
+        // Through both: the one closer to the camera wins.
+        assert_eq!(
+            unit_under_ray(ray(Vec3::new(0.2, 1.5, 10.0)), billboards()),
+            Some(front)
+        );
+        // Only through the one behind.
+        assert_eq!(
+            unit_under_ray(ray(Vec3::new(-0.4, 1.0, 10.0)), billboards()),
+            Some(back)
+        );
+        // Above both, and beside both.
+        assert_eq!(
+            unit_under_ray(ray(Vec3::new(0.0, 2.5, 10.0)), billboards()),
+            None
+        );
+        assert_eq!(
+            unit_under_ray(ray(Vec3::new(3.0, 1.0, 10.0)), billboards()),
+            None
+        );
+    }
+
+    fn panel(app: &mut App) -> (String, Display) {
+        let (text, node) = app
+            .world_mut()
+            .query_filtered::<(&Text, &Node), With<UnitInfoPanel>>()
+            .single(app.world())
+            .unwrap();
+        (text.0.clone(), node.display)
+    }
+
+    #[test]
+    fn hovering_a_unit_shows_who_it_is_and_its_stats() {
+        let mut app = app();
+        let knight = app.world_mut().spawn(knight(Vec3::ZERO)).id();
+        let name = identity(&app, knight).unwrap().name.clone();
+
+        app.insert_resource(HoveredUnit(Some(knight)));
+        app.update();
+
+        let (text, display) = panel(&mut app);
+        assert_eq!(display, Display::Flex);
+        assert!(text.starts_with(&format!("{name}, Knight")), "{text}");
+        assert!(text.contains("HP: can't be killed"), "{text}");
+        assert!(text.contains(&format!("Damage: {KNIGHT_DAMAGE}")), "{text}");
+        assert!(
+            text.contains(&format!("Speed: {KNIGHT_SPEED:.1}")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn monsters_show_their_health() {
+        let mut app = app();
+        let monster = app.world_mut().spawn(monster(Vec3::ZERO)).id();
+        app.world_mut().get_mut::<Health>(monster).unwrap().0 = 1.0;
+
+        app.insert_resource(HoveredUnit(Some(monster)));
+        app.update();
+
+        let (text, _) = panel(&mut app);
+        assert!(
+            text.contains(&format!("HP: 1 / {MONSTER_HEALTH}")),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_panel_hides_without_a_hovered_unit() {
+        let mut app = app();
+        let knight = app.world_mut().spawn(knight(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(knight)));
+        app.update();
+
+        app.insert_resource(HoveredUnit(None));
+        app.update();
+        assert_eq!(panel(&mut app).1, Display::None);
+
+        // A unit that's gone hides it too.
+        app.insert_resource(HoveredUnit(Some(knight)));
+        app.world_mut().despawn(knight);
+        app.update();
+        assert_eq!(panel(&mut app).1, Display::None);
+    }
+}

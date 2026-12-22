@@ -77,6 +77,15 @@ fn spawn_player(mut commands: Commands) {
     ));
 }
 
+/// How fast the player character walks, with the current upgrades.
+pub fn player_speed(purchases: Option<&Purchases>) -> f32 {
+    PLAYER_SPEED
+        * speed_factor(
+            level(purchases, Upgrade::PlayerSpeed),
+            PLAYER_SPEED_PER_LEVEL,
+        )
+}
+
 /// Sets the player character's velocity from WASD. The camera looks north, so W walks away
 /// from the camera (toward -Z) and D walks to the right (toward +X).
 fn steer_with_keyboard(
@@ -84,11 +93,7 @@ fn steer_with_keyboard(
     mut players: Query<&mut Velocity, With<Player>>,
     purchases: Option<Res<Purchases>>,
 ) {
-    let speed = PLAYER_SPEED
-        * speed_factor(
-            level(purchases.as_deref(), Upgrade::PlayerSpeed),
-            PLAYER_SPEED_PER_LEVEL,
-        );
+    let speed = player_speed(purchases.as_deref());
     let Some(keys) = keys else {
         return;
     };

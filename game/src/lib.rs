@@ -20,6 +20,7 @@ pub mod random;
 pub mod scene;
 pub mod shop;
 pub mod sounds;
+pub mod unit_info;
 pub mod unit_sizes;
 pub mod upgrades;
 pub mod waves;
@@ -51,6 +52,7 @@ impl Plugin for GamePlugin {
             gold::GoldPlugin,
             shop::ShopPlugin,
             sounds::SoundsPlugin,
+            unit_info::UnitInfoPlugin,
             game_over::GameOverPlugin,
         ));
     }

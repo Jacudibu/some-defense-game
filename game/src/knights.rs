@@ -100,6 +100,14 @@ impl Plugin for KnightsPlugin {
     }
 }
 
+/// How much faster than their base speeds knights move, with the current upgrades.
+pub fn knight_speed_factor(purchases: Option<&Purchases>) -> f32 {
+    speed_factor(
+        level(purchases, Upgrade::KnightSpeed),
+        KNIGHT_SPEED_PER_LEVEL,
+    )
+}
+
 /// Sends each knight after the nearest monster in sight, or wandering if there's none.
 fn steer_knights(
     mut rng: ResMut<GameRng>,
@@ -107,10 +115,7 @@ fn steer_knights(
     mut knights: Query<(&Transform, &mut Velocity, &mut Wander), With<Knight>>,
     monsters: Query<&Transform, With<Monster>>,
 ) {
-    let speed_up = speed_factor(
-        level(purchases.as_deref(), Upgrade::KnightSpeed),
-        KNIGHT_SPEED_PER_LEVEL,
-    );
+    let speed_up = knight_speed_factor(purchases.as_deref());
     for (transform, mut velocity, mut wander) in &mut knights {
         let position = transform.translation.with_y(0.0);
         let nearest = monsters

@@ -122,17 +122,22 @@ fn at_castle(position: Vec3) -> bool {
     position.with_y(0.0).length() <= CASTLE_RADIUS + COLLECTOR_RADIUS + UNLOAD_DISTANCE
 }
 
+/// How fast collectors move, with the current upgrades.
+pub fn collector_speed(purchases: Option<&Purchases>) -> f32 {
+    COLLECTOR_SPEED
+        * speed_factor(
+            level(purchases, Upgrade::CollectorSpeed),
+            COLLECTOR_SPEED_PER_LEVEL,
+        )
+}
+
 /// Picks each collector's next coin, and steers it there or back to the castle.
 fn steer_collectors(
     mut collectors: Query<(&Transform, &mut Velocity, &mut Collector)>,
     coins: Query<(Entity, &Transform), (With<Coin>, Without<Bouncing>)>,
     purchases: Option<Res<Purchases>>,
 ) {
-    let speed = COLLECTOR_SPEED
-        * speed_factor(
-            level(purchases.as_deref(), Upgrade::CollectorSpeed),
-            COLLECTOR_SPEED_PER_LEVEL,
-        );
+    let speed = collector_speed(purchases.as_deref());
     // Coins that were picked up by someone else are gone, so their collectors look again.
     // Full collectors, such as ones that filled up on coins they walked over, give up their
     // coin for another collector and head home.
