@@ -102,11 +102,21 @@ Goal: smaller steps from the tower to the castle, each keeping what the last one
 - 0049 A word about new hires
 - 0050 Death knights
 
+### Milestone 6: First humans
+
+Goal: the neighborhood notices the fence, so there's something new to fight after the Slime King.
+
+- 0051 Attackers answer the castle
+- 0052 Villagers
+- 0053 Stray dogs
+- 0054 Dogs and bones
+- 0055 The angry mayor
+- 0056 The newspaper takes sides
+
 ### Later milestones
 
 Not broken down into tasks yet, in the order we'd like to build them:
 
-1. **First humans:** villagers and stray dogs.
-2. **Zombie squads:** the upgrade that turns death knights into commanders, and faster collision checks for bigger swarms (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
-3. **Pacts and skills.**
-4. **Infamy.**
+1. **Zombie squads:** the upgrade that turns death knights into commanders, and faster collision checks for bigger swarms (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
+2. **Pacts and skills.**
+3. **Infamy.**

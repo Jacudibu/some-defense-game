@@ -43,6 +43,12 @@ The shockwave makes it worth saving for an emergency.
 
 Moving up is **optional**. Waves get harder either way, but new groups of attackers only show up once the castle's tier annoys them.
 
+## Who attacks when
+
+*Planned.* Slimes come from the start. Every other group of attackers arrives **a number of waves after the castle reaches the tier that annoys them**, bosses included. So whoever builds the fence late also meets the villagers and their mayor late.
+
+Each wave is one **group that belongs together**, such as only slimes, villagers with a few dogs, or a whole pack of dogs, and gets a title to match.
+
 ## Endless escalation
 
 A run is endless: it goes on until the castle falls. Over time, waves get both **swarmier and bulkier**, with more attackers as well as tougher kinds, elites and mixed groups. The player's side keeps up through zombie squads. We'll balance this as we go. An optional way to win may come later.

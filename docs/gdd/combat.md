@@ -30,11 +30,12 @@ All slimes share one white sprite, tinted with their color, and the same speed, 
 
 Later kinds also differ in behavior:
 
+- **Villager:** sturdier than a slime, and comes in crowds. No behavior of their own.
 - **Shieldbearer:** blocks thrown bones, so ghouls have to deal with it.
 - **Bard:** speeds up the attackers around it.
 - **Battering ram:** barely gets knocked back.
 - **Priest:** goes after souls (see [Economy](economy.md#thieves)).
-- **Stray dog:** fast, but can't resist a thrown bone lying on the ground. It grabs one and runs off with it.
+- **Stray dog:** fast, but can't resist a thrown bone lying on the ground. It grabs one and runs off with it, unless it's one of the more determined dogs.
 - **Named bosses:** one every 10 waves or so.
 
 Attackers, bosses first, may later get skills of their own.

@@ -82,7 +82,7 @@ The tone isn't settled. Names, biographies, wave announcements and headlines are
 
 ## Ideas for later
 
-- Wave composition: give waves a threat level and build them from specific combinations of monster types.
+- Wave composition: give waves a threat level. Groups of attackers that belong together are already planned (see [Progression](progression.md#who-attacks-when)).
 
 ## Open questions
 
