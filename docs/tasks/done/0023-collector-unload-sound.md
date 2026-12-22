@@ -8,11 +8,11 @@ Collectors make a sound when they hand over their coins at the castle, so their 
 
 ## Scope
 ### Sound
-- [ ] A collector that unloads plays the coin pickup sound, once per trip, however many coins it carries
+- [x] A collector that unloads plays the coin pickup sound, once per trip, however many coins it carries
 
 ## Out of scope
 - Sounds for collectors picking up coins.
 - A sound of its own for unloading.
 
 ## Acceptance criteria
-- [ ] Tests: unloading plays the sound once; walking back empty-handed doesn't.
+- [x] Tests: unloading plays the sound once; walking back empty-handed doesn't.

@@ -1,11 +1,12 @@
-//! Sound effects: a hit sound for every hit and a coin sound for every coin the player picks
-//! up. Each sound plays at a slightly random pitch, so repeated sounds don't feel mechanical.
+//! Sound effects: a hit sound for every hit, and a coin sound for every coin the player
+//! picks up and for every haul a collector brings to the castle. Each sound plays at a slightly random pitch, so repeated sounds don't feel mechanical.
 
 use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameSystems, combat::HitLanded, configure_game_systems, gold::CoinCollected, random::GameRng,
+    GameSystems, collectors::HaulUnloaded, combat::HitLanded, configure_game_systems,
+    gold::CoinCollected, random::GameRng,
 };
 
 /// Sounds play at a random speed between 1 minus and 1 plus this. Playing faster also
@@ -30,6 +31,7 @@ impl Plugin for SoundsPlugin {
         configure_game_systems(app);
         app.add_message::<HitLanded>()
             .add_message::<CoinCollected>()
+            .add_message::<HaulUnloaded>()
             .add_systems(Startup, load_sounds)
             .add_systems(Update, play_sounds.after(GameSystems::Feedback));
     }
@@ -61,6 +63,7 @@ fn play_sounds(
     mut rng: ResMut<GameRng>,
     mut hits: MessageReader<HitLanded>,
     mut coins: MessageReader<CoinCollected>,
+    mut hauls: MessageReader<HaulUnloaded>,
 ) {
     let Some(sounds) = sounds else {
         return;
@@ -68,7 +71,9 @@ fn play_sounds(
     let to_play = hits
         .read()
         .map(|_| &sounds.hit)
-        .chain(coins.read().map(|_| &sounds.coin));
+        .chain(coins.read().map(|_| &sounds.coin))
+        // For now, collectors unloading use the coin sound too, once per trip.
+        .chain(hauls.read().map(|_| &sounds.coin));
     for sound in to_play {
         let speed = rng.random_range(1.0 - PITCH_VARIATION..=1.0 + PITCH_VARIATION);
         commands.spawn((
@@ -135,6 +140,20 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![coin]
         );
+    }
+
+    #[test]
+    fn collectors_unloading_play_the_coin_sound_once() {
+        let mut app = app();
+        app.world_mut().write_message(HaulUnloaded { coins: 5 });
+        app.update();
+
+        let coin = app.world().resource::<Sounds>().coin.clone();
+        let playing: Vec<_> = playing(&mut app)
+            .into_iter()
+            .map(|(sound, _)| sound)
+            .collect();
+        assert_eq!(playing, vec![coin]);
     }
 
     #[test]

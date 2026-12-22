@@ -39,6 +39,12 @@ const COLLECTOR_COLOR: Color = Color::srgb(0.80, 0.85, 0.95);
 /// How close to the castle wall a collector has to be to unload.
 const UNLOAD_DISTANCE: f32 = 0.3;
 
+/// A collector handed over its coins at the castle.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HaulUnloaded {
+    pub coins: u32,
+}
+
 /// A collector and what it's carrying.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct Collector {
@@ -93,19 +99,21 @@ pub struct CollectorsPlugin;
 impl Plugin for CollectorsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
-        app.init_resource::<Gold>().add_systems(
-            Update,
-            (
-                (upgrade_collector_capacity, steer_collectors)
-                    .chain()
-                    .in_set(GameSystems::Steer),
-                // After the player character, so that both never take the same coin.
-                (collect_coins, unload_at_castle)
-                    .after(GameSystems::Move)
-                    .after(pick_up_coins)
-                    .before(GameSystems::Feedback),
-            ),
-        );
+        app.init_resource::<Gold>()
+            .add_message::<HaulUnloaded>()
+            .add_systems(
+                Update,
+                (
+                    (upgrade_collector_capacity, steer_collectors)
+                        .chain()
+                        .in_set(GameSystems::Steer),
+                    // After the player character, so that both never take the same coin.
+                    (collect_coins, unload_at_castle)
+                        .after(GameSystems::Move)
+                        .after(pick_up_coins)
+                        .before(GameSystems::Feedback),
+                ),
+            );
     }
 }
 
@@ -216,13 +224,20 @@ fn collect_coins(
 }
 
 /// Collectors at the castle hand over what they carry, unless they're still collecting.
-fn unload_at_castle(mut gold: ResMut<Gold>, mut collectors: Query<(&Transform, &mut Collector)>) {
+fn unload_at_castle(
+    mut gold: ResMut<Gold>,
+    mut collectors: Query<(&Transform, &mut Collector)>,
+    mut unloaded: MessageWriter<HaulUnloaded>,
+) {
     for (transform, mut collector) in &mut collectors {
         let collecting = collector.target.is_some() && !collector.is_full();
         if collector.carrying == 0 || collecting || !at_castle(transform.translation) {
             continue;
         }
         gold.0 += collector.carrying * COIN_VALUE;
+        unloaded.write(HaulUnloaded {
+            coins: collector.carrying,
+        });
         collector.carrying = 0;
     }
 }
@@ -312,6 +327,40 @@ mod tests {
         assert_eq!(gold(&app), 3 * COIN_VALUE);
         let position = app.world().get::<Transform>(collector).unwrap().translation;
         assert!(at_castle(position));
+    }
+
+    fn unloads(app: &App) -> Vec<HaulUnloaded> {
+        app.world()
+            .resource::<Messages<HaulUnloaded>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn unloading_is_reported_once_per_trip() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        for x in [-1.0, 1.0] {
+            app.world_mut().spawn(coin(Vec3::new(x, 0.0, 10.0)));
+        }
+
+        let mut reports = Vec::new();
+        for _ in 0..1000 {
+            app.update();
+            reports.extend(unloads(&app));
+            if gold(&app) > 0 {
+                break;
+            }
+        }
+        assert_eq!(reports, vec![HaulUnloaded { coins: 2 }]);
+
+        // Waiting at the castle empty-handed reports nothing.
+        for _ in 0..20 {
+            app.update();
+            assert!(unloads(&app).is_empty());
+        }
+        assert_eq!(carrying(&app, collector), 0);
     }
 
     #[test]
