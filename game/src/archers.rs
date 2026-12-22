@@ -60,6 +60,9 @@ pub const ARROW_RADIUS: f32 = 0.15;
 pub const ARROW_HEIGHT: f32 = 0.15;
 /// How long a missed arrow stays stuck in the ground.
 pub const STUCK_ARROW_LIFETIME: Duration = Duration::from_secs(5 * 60);
+/// At most this many arrows stay stuck in the ground at once. When another one lands, the
+/// oldest ones make room, so long runs stay smooth.
+pub const MAX_STUCK_ARROWS: usize = 1000;
 const ARROW_COLOR: Color = Color::srgb(0.90, 0.88, 0.80);
 /// Arrows leave the bow this high above the archer's feet.
 const BOW_HEIGHT: f32 = 1.0;
@@ -266,11 +269,14 @@ fn point_arrows_along_their_flight(mut arrows: Query<(&Velocity, &mut Lean), Wit
 fn stick_landed_arrows(
     mut commands: Commands,
     mut arrows: Query<(Entity, &mut Transform, &Velocity), (With<Arrow>, Without<StuckArrow>)>,
+    stuck: Query<(Entity, &StuckArrow)>,
 ) {
+    let mut landed = 0;
     for (arrow, mut transform, velocity) in &mut arrows {
         if transform.translation.y > 0.0 {
             continue;
         }
+        landed += 1;
         transform.translation.y = 0.0;
         commands
             .entity(arrow)
@@ -279,6 +285,17 @@ fn stick_landed_arrows(
                 Lean(-velocity.0),
                 StuckArrow(Timer::new(STUCK_ARROW_LIFETIME, TimerMode::Once)),
             ));
+    }
+
+    // Make room for the new arrows by removing the oldest ones.
+    let excess = (stuck.iter().len() + landed).saturating_sub(MAX_STUCK_ARROWS);
+    if excess == 0 {
+        return;
+    }
+    let mut oldest: Vec<_> = stuck.iter().collect();
+    oldest.sort_by_key(|(_, stuck)| std::cmp::Reverse(stuck.0.elapsed()));
+    for (arrow, _) in oldest.into_iter().take(excess) {
+        commands.entity(arrow).despawn();
     }
 }
 
@@ -602,6 +619,45 @@ mod tests {
             MONSTER_HEALTH
         );
         assert!(app.world().get_entity(arrow).is_ok());
+    }
+
+    #[test]
+    fn the_oldest_stuck_arrows_make_room_for_new_ones() {
+        let mut app = app();
+        // A full field of stuck arrows, each a millisecond older than the next.
+        let stuck: Vec<Entity> = (0..MAX_STUCK_ARROWS)
+            .map(|age| {
+                let mut timer = Timer::new(STUCK_ARROW_LIFETIME, TimerMode::Once);
+                timer.tick(Duration::from_millis(1000 + age as u64));
+                app.world_mut()
+                    .spawn((Arrow, Transform::default(), StuckArrow(timer)))
+                    .id()
+            })
+            .collect();
+
+        // Two more land, one after the other.
+        landed_arrow(&mut app);
+        app.world_mut().spawn(arrow(
+            Vec3::new(-5.0, 0.0, 0.0),
+            Vec3::new(1.0, -5.0, 0.0),
+            ARROW_DAMAGE,
+        ));
+        app.update();
+
+        let count = app
+            .world_mut()
+            .query_filtered::<(), With<StuckArrow>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(count, MAX_STUCK_ARROWS);
+        let gone: Vec<usize> = (0..MAX_STUCK_ARROWS)
+            .filter(|&age| app.world().get_entity(stuck[age]).is_err())
+            .collect();
+        assert_eq!(
+            gone,
+            vec![MAX_STUCK_ARROWS - 2, MAX_STUCK_ARROWS - 1],
+            "the oldest go"
+        );
     }
 
     #[test]

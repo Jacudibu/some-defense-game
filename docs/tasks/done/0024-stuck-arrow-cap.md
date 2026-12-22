@@ -8,11 +8,11 @@ Missed arrows stay stuck in the ground for 5 minutes (task 0018). Each one is a 
 
 ## Scope
 ### Arrows
-- [ ] At most a fixed number of arrows stay stuck at once
-- [ ] When an arrow sticks and the cap is reached, the oldest stuck arrow disappears
+- [x] At most a fixed number of arrows stay stuck at once
+- [x] When an arrow sticks and the cap is reached, the oldest stuck arrow disappears
 
 ## Out of scope
 - Making stuck arrows cheaper to draw.
 
 ## Acceptance criteria
-- [ ] Tests: the number of stuck arrows never exceeds the cap, and the oldest ones go first.
+- [x] Tests: the number of stuck arrows never exceeds the cap, and the oldest ones go first.
