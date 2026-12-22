@@ -22,9 +22,9 @@ use crate::{
 };
 
 /// Speed when charging a monster, in world units per second.
-pub const GHOUL_SPEED: f32 = 4.0;
+pub const GHOUL_SPEED: f32 = 3.5;
 /// Speed when wandering around with nothing to fight.
-pub const GHOUL_WANDER_SPEED: f32 = 1.5;
+pub const GHOUL_WANDER_SPEED: f32 = 1.3;
 pub const GHOUL_RADIUS: f32 = 0.5;
 pub const GHOUL_HEIGHT: f32 = 1.6;
 pub const GHOUL_DAMAGE: f32 = 1.0;
