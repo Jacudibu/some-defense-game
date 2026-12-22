@@ -68,6 +68,32 @@ pub struct Leaving {
     pub gate: Option<usize>,
 }
 
+impl Leaving {
+    /// Which way a unit at `position` walks to get out. It takes the gate closest to
+    /// `toward`, or any gate if there's nowhere to go.
+    pub fn direction(
+        &mut self,
+        position: Vec3,
+        radius: f32,
+        toward: Option<Vec3>,
+        tier: &TierDefinition,
+        rng: &mut GameRng,
+    ) -> Vec3 {
+        let gate = *self.gate.get_or_insert_with(|| match toward {
+            Some(toward) => (0..GATE_COUNT)
+                .max_by(|a, b| {
+                    let closeness = |gate: &usize| gate_direction(*gate).dot(toward);
+                    closeness(a).total_cmp(&closeness(b))
+                })
+                .unwrap_or(0),
+            None => rng.random_range(0..GATE_COUNT),
+        });
+        // Aim a little beyond the gate, to get all the way through.
+        let outside = gate_direction(gate) * (tier.radius + radius + 1.0);
+        (outside - position.with_y(0.0)).normalize_or_zero()
+    }
+}
+
 /// Where a new unit rises: somewhere in the middle of the ritual circle.
 pub fn circle_position(rng: &mut GameRng) -> Vec3 {
     let angle = rng.random_range(0.0..std::f32::consts::TAU);
@@ -113,18 +139,7 @@ impl Roamer {
         if let Some(leaving) = leaving
             && tier.blocks_units
         {
-            let gate = *leaving.gate.get_or_insert_with(|| match nearest {
-                Some(monster) => (0..GATE_COUNT)
-                    .max_by(|a, b| {
-                        let toward = |gate: &usize| gate_direction(*gate).dot(monster);
-                        toward(a).total_cmp(&toward(b))
-                    })
-                    .unwrap_or(0),
-                None => rng.random_range(0..GATE_COUNT),
-            });
-            // Aim a little beyond the gate, to get all the way through.
-            let outside = gate_direction(gate) * (tier.radius + self.radius + 1.0);
-            return (outside - position).normalize_or_zero() * self.speed;
+            return leaving.direction(position, self.radius, nearest, tier, rng) * self.speed;
         }
 
         let in_sight = nearest.filter(|monster| monster.distance_squared(position) < SIGHT * SIGHT);

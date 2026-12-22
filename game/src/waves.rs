@@ -2,7 +2,7 @@
 //!
 //! A new wave starts every [`WAVE_INTERVAL`], whether or not the last one is defeated.
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
-//! just outside the edge of what the camera shows, so they walk into view right away.
+//! on a circle around everything the camera shows, so a wave closes in from all sides at once.
 //! Each monster's kind is picked at random from the kinds that can appear in the wave,
 //! since tougher kinds only join in later waves. Bosses arrive once, together with their wave.
 
@@ -32,16 +32,12 @@ pub const SPAWN_DISTANCE: f32 = 75.0;
 /// sprite shows when they do. Monsters taller than this appear farther away.
 pub const SPAWN_MARGIN: f32 = 2.0;
 
-/// How far from the castle a monster with the given `height` appears in `direction`: just
-/// beyond the view's edge.
-pub fn spawn_distance(direction: Vec3, visible_half_size: Option<Vec2>, height: f32) -> f32 {
-    let Some(half_size) = visible_half_size else {
-        return SPAWN_DISTANCE;
-    };
-    // Where the direction leaves the visible rectangle: through a side or the top or bottom.
-    let to_side = half_size.x / direction.x.abs();
-    let to_top_or_bottom = half_size.y / direction.z.abs();
-    (to_side.min(to_top_or_bottom) + SPAWN_MARGIN.max(height)).min(SPAWN_DISTANCE)
+/// How far from the castle a monster with the given `height` appears. It's the same in every
+/// direction, and just far enough to be out of view even toward the corners.
+pub fn spawn_distance(visible_half_size: Option<Vec2>, height: f32) -> f32 {
+    visible_half_size.map_or(SPAWN_DISTANCE, |half_size| {
+        (half_size.length() + SPAWN_MARGIN.max(height)).min(SPAWN_DISTANCE)
+    })
 }
 
 /// How many monsters wave `wave` brings. Waves start at 1.
@@ -78,6 +74,11 @@ impl Default for Waves {
 }
 
 impl Waves {
+    /// Time until the next wave starts.
+    pub fn until_next(&self) -> Duration {
+        self.next_wave.remaining()
+    }
+
     fn start_next_wave(&mut self) {
         self.number += 1;
         self.to_spawn += monsters_in_wave(self.number);
@@ -150,7 +151,7 @@ fn spawn_monsters(
     for kind in kinds {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
-        let position = direction * spawn_distance(direction, visible, kind.definition().height);
+        let position = direction * spawn_distance(visible, kind.definition().height);
         commands.spawn(monster(kind, position));
     }
     waves.to_spawn -= count;
@@ -227,27 +228,17 @@ mod tests {
     }
 
     #[test]
-    fn monsters_appear_just_beyond_the_edge_of_the_view() {
-        let visible = Some(Vec2::new(25.0, 20.0));
-
-        assert_eq!(spawn_distance(Vec3::X, visible, 1.0), 25.0 + SPAWN_MARGIN);
+    fn monsters_appear_on_a_circle_around_the_view() {
+        // The corners of this view are 25 away.
+        let visible = Some(Vec2::new(20.0, 15.0));
+        assert_eq!(spawn_distance(visible, 1.0), 25.0 + SPAWN_MARGIN);
+        assert_eq!(spawn_distance(visible, 5.0), 30.0, "tall monsters");
         assert_eq!(
-            spawn_distance(Vec3::NEG_Z, visible, 1.0),
-            20.0 + SPAWN_MARGIN
+            spawn_distance(Some(Vec2::splat(80.0)), 1.0),
+            SPAWN_DISTANCE,
+            "never farther than the limit"
         );
-        // Toward a corner, the edge is farther away, but never farther than the limit.
-        let corner = Vec3::new(25.0, 0.0, 20.0).normalize();
-        let distance = spawn_distance(corner, visible, 1.0);
-        assert!((distance - (corner * 25.0 / corner.x).length() - SPAWN_MARGIN).abs() < 1e-3);
-        assert_eq!(
-            spawn_distance(corner, Some(Vec2::splat(80.0)), 1.0),
-            SPAWN_DISTANCE
-        );
-    }
-
-    #[test]
-    fn without_a_camera_monsters_appear_at_the_largest_distance() {
-        assert_eq!(spawn_distance(Vec3::X, None, 1.0), SPAWN_DISTANCE);
+        assert_eq!(spawn_distance(None, 1.0), SPAWN_DISTANCE, "no camera");
     }
 
     #[test]
@@ -314,12 +305,6 @@ mod tests {
     }
 
     #[test]
-    fn tall_monsters_appear_farther_away() {
-        let visible = Some(Vec2::new(25.0, 20.0));
-        assert_eq!(spawn_distance(Vec3::X, visible, 5.0), 30.0);
-    }
-
-    #[test]
     fn the_slime_king_arrives_once_in_his_wave() {
         let mut app = app();
         let kings = |app: &mut App| {
@@ -357,7 +342,7 @@ mod tests {
                 for step in 0..72 {
                     let angle = step as f32 / 72.0 * std::f32::consts::TAU;
                     let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
-                    let position = direction * spawn_distance(direction, Some(half_size), 1.2);
+                    let position = direction * spawn_distance(Some(half_size), 1.2);
                     assert!(
                         position.x.abs() > half_size.x || position.z.abs() > half_size.y,
                         "{tier:?} at {aspect_ratio}: {position} is visible"

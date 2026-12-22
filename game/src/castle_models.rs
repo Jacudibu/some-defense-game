@@ -20,7 +20,7 @@ use crate::{
     souls::SoulArrived,
     tiers::{
         CASTLE, CORNER_TOWER_PATROL_RADIUS, CORNER_TOWER_TOP, CurrentTier, KEEP, MovedUp, MovingUp,
-        RITUAL_CIRCLE, Tier, TierDefinition, corner_tower_position,
+        RITUAL_CIRCLE, Tier, corner_tower_position,
     },
 };
 
@@ -385,10 +385,10 @@ impl Builder<'_, '_> {
     }
 
     /// A round tower with a wider top and battlements.
-    fn corner_tower(&mut self, index: u32, tier: &TierDefinition) {
+    fn corner_tower(&mut self, index: u32) {
         self.model.spawn(CornerTowerModel);
         let stone = &self.materials.stone;
-        let ground = corner_tower_position(index, tier);
+        let ground = corner_tower_position(index);
         let (radius, top_radius, top) = (0.75, CORNER_TOWER_PATROL_RADIUS + 0.4, 0.4);
         let trunk_height = CORNER_TOWER_TOP - top;
         let trunk = self.meshes.add(Cylinder::new(radius, trunk_height));
@@ -441,15 +441,9 @@ fn build_model(
                         builder.rising = rises(Tier::FortifiedCircle);
                         builder.standing_stones();
                     }
-                    if matches!(tier.0, Tier::FortifiedCircle | Tier::Tower) {
-                        // The fence moves outward to make room for the tower.
+                    if tier.0 == Tier::FortifiedCircle {
                         builder.rising = moved_up;
                         builder.palisade(tier.definition().radius);
-                    }
-                    // Towers move outward with the castle's walls.
-                    builder.rising = rises(Tier::Tower) || rises(Tier::Castle);
-                    for index in 0..tier.definition().towers {
-                        builder.corner_tower(index, tier.definition());
                     }
                     if tier.0 >= Tier::Keep {
                         builder.rising = rises(Tier::Keep);
@@ -468,13 +462,12 @@ fn build_model(
 fn build_corner_towers(
     mut commands: Commands,
     purchases: Option<Res<Purchases>>,
-    tier: Res<CurrentTier>,
     materials: Res<CastleMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
     models: Query<Entity, With<CastleModel>>,
     towers: Query<(), With<CornerTowerModel>>,
 ) {
-    let wanted = standing_towers(*tier, purchases.as_deref());
+    let wanted = standing_towers(purchases.as_deref());
     let standing = towers.iter().count() as u32;
     for model in &models {
         for index in standing..wanted {
@@ -485,7 +478,7 @@ fn build_corner_towers(
                     materials: &materials,
                     rising: true,
                 }
-                .corner_tower(index, tier.definition());
+                .corner_tower(index);
             });
         }
     }
@@ -826,7 +819,7 @@ mod tests {
 
     #[test]
     fn only_the_walls_rise_when_the_keep_is_built() {
-        let mut app = app(Tier::Tower);
+        let mut app = app(Tier::FortifiedCircle);
         app.world_mut().resource_mut::<MovingUp>().start(Tier::Keep);
         while app.world().resource::<MovingUp>().is_active() {
             app.update();
@@ -852,14 +845,14 @@ mod tests {
                 .iter(app.world())
                 .count()
         };
-        assert_eq!(towers(&mut app), 1);
+        assert_eq!(towers(&mut app), 0);
 
-        for bought in [1, 3] {
+        for bought in [1, 4] {
             let mut purchases = Purchases::default();
             purchases.set_bought(ShopItem::CornerTower, bought);
             app.insert_resource(purchases);
             app.update();
-            assert_eq!(towers(&mut app), 1 + bought as usize);
+            assert_eq!(towers(&mut app), bought as usize);
             let rising = app.world_mut().query::<&Rising>().iter(app.world()).count();
             assert!(rising > 0);
         }
@@ -871,6 +864,6 @@ mod tests {
                 .set(state);
             app.update();
         }
-        assert_eq!(towers(&mut app), 1);
+        assert_eq!(towers(&mut app), 0);
     }
 }

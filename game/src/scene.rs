@@ -229,8 +229,8 @@ mod tests {
         let start = RITUAL_CIRCLE.view_height;
         assert_eq!(zoom(&mut app), (start, start));
 
-        let target = Tier::Tower.definition().view_height;
-        app.insert_resource(CurrentTier(Tier::Tower));
+        let target = Tier::Keep.definition().view_height;
+        app.insert_resource(CurrentTier(Tier::Keep));
         app.update();
         app.update();
         let (height, _) = zoom(&mut app);

@@ -13,7 +13,7 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: ghouls, skeleton archers, ghosts and death knights. Ghouls and death knights rise from the ritual circle, archers appear around it or on a corner tower, and ghosts at a gate. There is **no unit cap** for them, with one exception: the castle only has room for so many skeleton archers.
+Each button buys one more unit of a type: ghouls, skeleton archers, ghosts and death knights. Ghouls, death knights and ghosts rise from the ritual circle, and archers appear around it or on a corner tower. There is **no unit cap** for them, with one exception: the castle only has room for so many skeleton archers.
 
 The castle's tier and its corner towers set how many archers there's room for (see [Progression](progression.md#castle-tiers)). That keeps bones from doing all the work, and makes ghouls the swarm.
 
@@ -29,7 +29,7 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 | Castle | HP (more maximum HP, and heals as much), thorns (attackers that hit the castle take damage, starting at 1) |
 | Ghoul | Movement speed, damage |
 | Skeleton archer | Fire rate, damage |
-| Ghost | Movement speed, inventory size |
+| Ghost | Movement speed, stamina (shorter rests) |
 | Death knight | Movement speed, damage |
 
 The castle can also be **repaired**: each repair heals some HP, up to its maximum. Each repair costs only one soul more than the last, so they stay affordable in long runs. They can't be bought while the castle is at full health.
@@ -52,9 +52,9 @@ Souls drop where an attacker dies and stay there until they're collected. They n
 There are two ways to collect them:
 
 - **The player character**, moved with WASD. Souls picked up this way swirl to the castle on their own and count when they arrive, about a second later at most.
-- **Ghosts**, bought like other units. Each one runs to the nearest soul, picking up any souls it walks over on the way, and keeps collecting until it carries **5 souls**, then carries them back. Near the castle it releases them all, and they swirl in as a stream. Souls they pick up only count **once they arrive**. Ghosts don't interact with attackers at all: they can't be hit, knocked back or blocked. They're ghosts, after all.
+- **Ghosts**, bought like other units. Each one runs to the nearest soul, sends every soul it touches home, and then **rests for a moment**. Those souls swirl to the castle on their own too, and only count **once they arrive**. Ghosts don't carry anything, so they stay useful when the fighting is far from the castle. They don't interact with attackers at all: they can't be hit, knocked back or blocked. They're ghosts, after all.
 
-A run starts with only the player character collecting by hand. Buying ghosts gradually automates collecting, so the player has less to do by hand and the screen gets busier as it goes on. Collecting by hand stays a little faster, because those souls don't have to be carried home.
+A run starts with only the player character collecting by hand. Buying ghosts gradually automates collecting, so the player has less to do by hand and the screen gets busier as it goes on. Collecting by hand stays a little faster, because the player never has to rest.
 
 ## Player character
 
@@ -66,7 +66,7 @@ All numbers here are first guesses. We'll tune them once the game is playable.
 
 | Value | Start |
 |---|---|
-| Souls per ghost trip | 5 |
+| Rest after a ghost sends souls home | 1 second |
 | Thorns damage | 1 |
 
 ## Thieves

@@ -25,8 +25,7 @@ use crate::{
     random::GameRng,
     shop::{Purchases, standing_towers},
     tiers::{
-        CORNER_TOWER_PATROL_RADIUS, CORNER_TOWER_SPOTS, CORNER_TOWER_TOP, CurrentTier,
-        TierDefinition, corner_tower_position,
+        CORNER_TOWER_PATROL_RADIUS, CORNER_TOWER_SPOTS, CORNER_TOWER_TOP, corner_tower_position,
     },
     upgrades::{Upgrade, level, speed_factor},
 };
@@ -115,11 +114,11 @@ impl Post {
     }
 
     /// The middle of the circle archers walk on, and its radius.
-    fn patrol(self, tier: &TierDefinition) -> (Vec3, f32) {
+    fn patrol(self) -> (Vec3, f32) {
         match self {
             Post::Circle => (Vec3::ZERO, CIRCLE_PATROL_RADIUS),
             Post::CornerTower(index) => (
-                corner_tower_position(index, tier) + Vec3::Y * CORNER_TOWER_TOP,
+                corner_tower_position(index) + Vec3::Y * CORNER_TOWER_TOP,
                 CORNER_TOWER_PATROL_RADIUS,
             ),
         }
@@ -163,24 +162,19 @@ pub struct LandedBone;
 pub struct LandedBones(pub VecDeque<Entity>);
 
 /// Where at its post in the given tier a skeleton archer at `angle` stands.
-pub fn wall_position(angle: f32, post: Post, tier: &TierDefinition) -> Vec3 {
-    let (center, radius) = post.patrol(tier);
+pub fn wall_position(angle: f32, post: Post) -> Vec3 {
+    let (center, radius) = post.patrol();
     center + Vec3::new(angle.cos(), 0.0, angle.sin()) * radius
 }
 
 /// Everything a skeleton archer at the ritual circle needs, standing at `angle`,
 /// walking in `direction` (1 or -1).
-pub fn skeleton_archer(angle: f32, direction: f32, tier: &TierDefinition) -> impl Bundle + use<> {
-    skeleton_archer_at(Post::Circle, angle, direction, tier)
+pub fn skeleton_archer(angle: f32, direction: f32) -> impl Bundle + use<> {
+    skeleton_archer_at(Post::Circle, angle, direction)
 }
 
 /// Like [`skeleton_archer`], but at any post.
-pub fn skeleton_archer_at(
-    post: Post,
-    angle: f32,
-    direction: f32,
-    tier: &TierDefinition,
-) -> impl Bundle + use<> {
+pub fn skeleton_archer_at(post: Post, angle: f32, direction: f32) -> impl Bundle + use<> {
     (
         Name::new("Skeleton archer"),
         Unit,
@@ -192,7 +186,7 @@ pub fn skeleton_archer_at(
         Reload::ready(),
         Kills::default(),
         RunScoped,
-        Transform::from_translation(wall_position(angle, post, tier)),
+        Transform::from_translation(wall_position(angle, post)),
         UnitAppearance {
             sprite: None,
             color: SKELETON_ARCHER_COLOR,
@@ -203,14 +197,10 @@ pub fn skeleton_archer_at(
 }
 
 /// A skeleton archer at a random spot of its `post`, walking in a random direction.
-pub fn random_skeleton_archer(
-    rng: &mut GameRng,
-    post: Post,
-    tier: &TierDefinition,
-) -> impl Bundle + use<> {
+pub fn random_skeleton_archer(rng: &mut GameRng, post: Post) -> impl Bundle + use<> {
     let angle = rng.random_range(0.0..std::f32::consts::TAU);
     let direction = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
-    skeleton_archer_at(post, angle, direction, tier)
+    skeleton_archer_at(post, angle, direction)
 }
 
 pub fn bone(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
@@ -278,12 +268,8 @@ impl Plugin for SkeletonArchersPlugin {
 }
 
 /// Archers on the ground climb corner towers as soon as there's room, such as on a new one.
-fn climb_towers(
-    mut archers: Query<&mut SkeletonArcher>,
-    tier: Res<CurrentTier>,
-    purchases: Option<Res<Purchases>>,
-) {
-    let towers = standing_towers(*tier, purchases.as_deref());
+fn climb_towers(mut archers: Query<&mut SkeletonArcher>, purchases: Option<Res<Purchases>>) {
+    let towers = standing_towers(purchases.as_deref());
     let mut taken: Vec<Post> = archers.iter().map(|archer| archer.post).collect();
     for mut archer in &mut archers {
         if archer.post != Post::Circle {
@@ -298,17 +284,12 @@ fn climb_towers(
     }
 }
 
-fn patrol(
-    time: Res<Time>,
-    mut skeleton_archers: Query<(&mut SkeletonArcher, &mut Transform)>,
-    tier: Res<CurrentTier>,
-) {
-    let tier = tier.definition();
+fn patrol(time: Res<Time>, mut skeleton_archers: Query<(&mut SkeletonArcher, &mut Transform)>) {
     for (mut skeleton_archer, mut transform) in &mut skeleton_archers {
-        let (_, radius) = skeleton_archer.post.patrol(tier);
+        let (_, radius) = skeleton_archer.post.patrol();
         let turn = SKELETON_ARCHER_PATROL_SPEED / radius * time.delta_secs();
         skeleton_archer.angle += skeleton_archer.direction * turn;
-        transform.translation = wall_position(skeleton_archer.angle, skeleton_archer.post, tier);
+        transform.translation = wall_position(skeleton_archer.angle, skeleton_archer.post);
     }
 }
 
@@ -467,7 +448,7 @@ mod tests {
         ghouls::ghoul,
         monsters::monster,
         movement::{Knockback, MovementPlugin},
-        tiers::{CASTLE, StartingTier, Tier},
+        tiers::{StartingTier, Tier},
     };
     use bevy::time::TimeUpdateStrategy;
 
@@ -506,12 +487,7 @@ mod tests {
     #[test]
     fn skeleton_archers_walk_around_the_circle() {
         let mut app = app();
-        // Without a tower to climb.
-        app.insert_resource(StartingTier(Tier::FortifiedCircle));
-        let skeleton_archer = app
-            .world_mut()
-            .spawn(skeleton_archer(0.0, 1.0, &CASTLE))
-            .id();
+        let skeleton_archer = app.world_mut().spawn(skeleton_archer(0.0, 1.0)).id();
 
         run_for(&mut app, Duration::from_secs(2));
 
@@ -528,7 +504,7 @@ mod tests {
     #[test]
     fn skeleton_archers_dont_throw_without_a_monster_in_range() {
         let mut app = app();
-        app.world_mut().spawn(skeleton_archer(0.0, 1.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 1.0));
         spawn_monster(&mut app, Vec3::new(30.0, 0.0, 0.0));
 
         run_for(&mut app, Duration::from_secs(3));
@@ -539,7 +515,7 @@ mod tests {
     #[test]
     fn skeleton_archers_throw_at_their_fire_rate() {
         let mut app = app();
-        app.world_mut().spawn(skeleton_archer(0.0, 1.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 1.0));
         spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
 
         app.update();
@@ -585,8 +561,7 @@ mod tests {
         let mut app = app();
         spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
         for i in 0..20 {
-            app.world_mut()
-                .spawn(skeleton_archer(i as f32 * 0.01, 0.0, &CASTLE));
+            app.world_mut().spawn(skeleton_archer(i as f32 * 0.01, 0.0));
         }
         app.update();
 
@@ -615,7 +590,7 @@ mod tests {
     fn bones_land_on_a_standing_monster() {
         let mut app = app();
         app.add_plugins(MovementPlugin);
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
         let target = Vec3::new(12.0, 0.0, 3.0);
         spawn_monster(&mut app, target);
 
@@ -640,7 +615,7 @@ mod tests {
     fn bones_hit_a_moving_monster() {
         let mut app = app();
         app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
         let monster = spawn_monster(&mut app, Vec3::new(10.0, 0.0, -4.0));
         app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
 
@@ -684,14 +659,11 @@ mod tests {
     fn a_bones_kill_counts_for_whoever_threw_it() {
         let mut app = app();
         app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
-        let thrower = app
-            .world_mut()
-            .spawn(skeleton_archer(0.0, 0.0, &CASTLE))
-            .id();
+        let thrower = app.world_mut().spawn(skeleton_archer(0.0, 0.0)).id();
         // Too far away to throw anything.
         let other = app
             .world_mut()
-            .spawn(skeleton_archer(std::f32::consts::PI, 0.0, &CASTLE))
+            .spawn(skeleton_archer(std::f32::consts::PI, 0.0))
             .id();
         let monster = spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
         app.world_mut().get_mut::<Health>(monster).unwrap().0 = BONE_DAMAGE;
@@ -974,7 +946,7 @@ mod tests {
 
     fn throws_in(app: &mut App, duration: Duration) -> usize {
         spawn_monster(app, Vec3::new(10.0, 0.0, 0.0));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
         let mut bones = std::collections::HashSet::new();
         for _ in 0..duration.div_duration_f32(FRAME).ceil() as u32 {
             app.update();
@@ -994,7 +966,7 @@ mod tests {
         let skeleton_archers: Vec<Entity> = (0..20)
             .map(|i| {
                 app.world_mut()
-                    .spawn(skeleton_archer(i as f32 * 0.01, 0.0, &CASTLE))
+                    .spawn(skeleton_archer(i as f32 * 0.01, 0.0))
                     .id()
             })
             .collect();
@@ -1043,7 +1015,7 @@ mod tests {
         let mut app = app();
         set_level(&mut app, Upgrade::SkeletonArcherDamage, 2);
         spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
         app.update();
 
         let damage = app
@@ -1064,7 +1036,7 @@ mod tests {
             let mut app = app();
             app.insert_resource(StartingTier(Tier::FortifiedCircle))
                 .add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
-            app.world_mut().spawn(skeleton_archer(0.0, 0.0, fence));
+            app.world_mut().spawn(skeleton_archer(0.0, 0.0));
             let monster = spawn_monster(&mut app, Vec3::X * distance);
 
             run_for(&mut app, Duration::from_millis(1100));
@@ -1078,14 +1050,9 @@ mod tests {
     fn corner_towers_give_archers_more_range() {
         for (post, throws) in [(Post::Circle, false), (Post::CornerTower(0), true)] {
             let mut app = app();
-            let archer = skeleton_archer_at(post, 0.0, 0.0, &CASTLE);
-            let start = wall_position(0.0, post, &CASTLE).with_y(0.0);
+            let archer = skeleton_archer_at(post, 0.0, 0.0);
+            let start = wall_position(0.0, post).with_y(0.0);
             app.world_mut().spawn(archer);
-            // A second tower's worth of archers keeps the one on the ground there.
-            for _ in 0..CORNER_TOWER_SPOTS {
-                let far_away = skeleton_archer_at(Post::CornerTower(0), 0.0, 0.0, &CASTLE);
-                app.world_mut().spawn(far_away).remove::<Reload>();
-            }
             spawn_monster(&mut app, start + Vec3::X * 14.0);
             app.update();
             assert_eq!(!bones(&mut app).is_empty(), throws, "{post:?}");
@@ -1110,7 +1077,7 @@ mod tests {
         let mut app = app();
         app.insert_resource(StartingTier(Tier::FortifiedCircle));
         for _ in 0..4 {
-            let archer = skeleton_archer(0.0, 1.0, &crate::tiers::FORTIFIED_CIRCLE);
+            let archer = skeleton_archer(0.0, 1.0);
             app.world_mut().spawn(archer);
         }
         let on_the_ground = |app: &mut App| {
@@ -1123,7 +1090,9 @@ mod tests {
         app.update();
         assert_eq!(on_the_ground(&mut app), 4);
 
-        app.insert_resource(CurrentTier(Tier::Tower));
+        let mut purchases = Purchases::default();
+        purchases.set_bought(crate::shop::ShopItem::CornerTower, 1);
+        app.insert_resource(purchases);
         app.update();
         assert_eq!(on_the_ground(&mut app), 1, "the tower has room for three");
     }
@@ -1131,15 +1100,13 @@ mod tests {
     #[test]
     fn archers_walk_around_on_their_corner_tower() {
         let mut app = app();
-        let archer = skeleton_archer_at(Post::CornerTower(3), 0.0, 1.0, &CASTLE);
+        let archer = skeleton_archer_at(Post::CornerTower(3), 0.0, 1.0);
         let archer = app.world_mut().spawn(archer).id();
         run_for(&mut app, Duration::from_secs(1));
 
         let position = app.world().get::<Transform>(archer).unwrap().translation;
         assert_eq!(position.y, CORNER_TOWER_TOP);
-        let from_tower = position
-            .with_y(0.0)
-            .distance(corner_tower_position(3, &CASTLE));
+        let from_tower = position.with_y(0.0).distance(corner_tower_position(3));
         assert!((from_tower - CORNER_TOWER_PATROL_RADIUS).abs() < 1e-4);
     }
 }

@@ -420,7 +420,8 @@ fn spawn_health_bar(mut commands: Commands) {
             Name::new("Castle health bar"),
             Node {
                 position_type: PositionType::Absolute,
-                top: Val::Px(12.0),
+                // Below the wave bar.
+                top: Val::Px(44.0),
                 left: Val::Percent(50.0),
                 margin: UiRect::left(Val::Px(-HEALTH_BAR_WIDTH / 2.0)),
                 width: Val::Px(HEALTH_BAR_WIDTH),

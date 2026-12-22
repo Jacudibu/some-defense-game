@@ -265,10 +265,7 @@ fn describe(
         lines.push(format!("Drops: {} souls", definition.souls));
     }
     if let Some(ghost) = ghost {
-        lines.push(format!(
-            "Carrying: {} / {} souls",
-            ghost.carrying, ghost.capacity
-        ));
+        lines.push(format!("Collected: {} souls", ghost.collected));
     }
     // Only defenders that fight count their kills.
     if let Some(kills) = kills {
@@ -359,11 +356,7 @@ mod tests {
         let mut app = app();
         let skeleton_archer = app
             .world_mut()
-            .spawn(crate::skeleton_archers::skeleton_archer(
-                0.0,
-                1.0,
-                &crate::tiers::CASTLE,
-            ))
+            .spawn(crate::skeleton_archers::skeleton_archer(0.0, 1.0))
             .id();
 
         let skeleton_archer = identity(&app, skeleton_archer).unwrap();

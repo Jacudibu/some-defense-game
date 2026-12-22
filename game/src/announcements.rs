@@ -313,10 +313,10 @@ mod tests {
     fn the_wave_after_moving_up_mentions_the_new_tier_once() {
         let mut app = app();
         run_for(&mut app, Duration::from_secs(1));
-        app.world_mut().write_message(MovedUp(Tier::Tower));
+        app.world_mut().write_message(MovedUp(Tier::Keep));
 
         run_for(&mut app, WAVE_INTERVAL);
-        let title = Tier::Tower.definition().wave_title;
+        let title = Tier::Keep.definition().wave_title;
         assert_eq!(announced(&mut app), ["Wave 2", title]);
 
         run_for(&mut app, WAVE_INTERVAL * 2);
@@ -327,11 +327,11 @@ mod tests {
     #[test]
     fn a_new_kind_goes_first_and_the_new_tier_waits() {
         let mut rng = GameRng::seeded(1);
-        let mut new_tier = Some(Tier::Tower);
+        let mut new_tier = Some(Tier::Keep);
         let debut = MonsterKind::RedSlime.definition();
         let title = wave_title(debut.first_wave, "", &mut new_tier, &mut rng);
         assert_eq!(title, debut.debut_title);
         let title = wave_title(debut.first_wave + 1, title, &mut new_tier, &mut rng);
-        assert_eq!(title, Tier::Tower.definition().wave_title);
+        assert_eq!(title, Tier::Keep.definition().wave_title);
     }
 }

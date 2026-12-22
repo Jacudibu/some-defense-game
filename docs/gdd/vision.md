@@ -16,7 +16,7 @@ This project is also a testbed: its purpose is to explore a workflow for buildin
 
 ## Core loop
 
-1. Attackers appear beyond the edge of the view in waves and move toward the castle.
+1. Attackers appear in waves, on a circle around the view, and move toward the castle.
 2. Defenders fight them automatically (see [Combat](combat.md)).
 3. Defeated attackers leave souls, which are collected and brought back to the castle (see [Economy](economy.md)).
 4. The player spends souls on more defenders and upgrades, at any time.
@@ -39,7 +39,7 @@ They also steer the dark lord with WASD. Early on, the dark lord matters a lot, 
 | Ghoul | Rises from the ritual circle, leaves through the gate closest to the attackers, then roams outside | Runs into attackers on the plain. The dark lord's first followers, for reasons nobody can explain |
 | Death knight | Like ghouls, once the castle stands | Slower and expensive, but hits much harder. *Planned:* leads zombies into battle (see [Combat](combat.md#commanders-and-underlings)) |
 | Skeleton archer | Stays around the ritual circle, and climbs the corner towers once there are some | Patrols and throws bones at approaching attackers |
-| Ghost | Spawns at a gate | Collects souls, untouched by the fighting |
+| Ghost | Rises from the ritual circle, then roams outside | Collects souls, untouched by the fighting |
 | Attacker | Arrives from all sides | Swarms toward the castle, damages it on contact, leaves souls when killed |
 | Castle | Center of the plain | Starts as a ritual circle and grows in tiers (see [Progression](progression.md#castle-tiers)). Immovable. Has an HP bar, and the run ends when it reaches zero |
 

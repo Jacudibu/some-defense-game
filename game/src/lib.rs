@@ -31,6 +31,7 @@ pub mod tiers;
 pub mod unit_info;
 pub mod unit_sizes;
 pub mod upgrades;
+pub mod wave_bar;
 pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.
@@ -54,6 +55,7 @@ impl Plugin for GamePlugin {
         app.add_plugins((
             monsters::MonstersPlugin,
             waves::WavesPlugin,
+            wave_bar::WaveBarPlugin,
             announcements::AnnouncementsPlugin,
             introductions::IntroductionsPlugin,
             player::PlayerPlugin,

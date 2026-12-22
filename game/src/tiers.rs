@@ -29,10 +29,6 @@ pub struct TierDefinition {
     pub blocks_units: bool,
     /// How many archers have room around the circle. Corner towers add more.
     pub archer_spots: u32,
-    /// How many corner towers come with it.
-    pub towers: u32,
-    /// How far from the center its corner towers stand.
-    pub tower_distance: f32,
     /// Maximum health, before upgrades.
     pub health: f32,
     /// How many souls it costs to move up to it.
@@ -53,8 +49,6 @@ pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
     wall_height: 0.0,
     blocks_units: false,
     archer_spots: 0,
-    towers: 0,
-    tower_distance: 0.0,
     health: 20.0,
     price: 0,
     boss: None,
@@ -68,8 +62,6 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     wall_height: 1.0,
     blocks_units: true,
     archer_spots: 3,
-    towers: 0,
-    tower_distance: 0.0,
     health: 30.0,
     price: 60,
     boss: Some(MonsterKind::SlimeKing),
@@ -77,46 +69,26 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     view_height: 34.0,
 };
 
-/// A wider fence with a first tower at the back, so it doesn't hide the circle.
-pub const TOWER: TierDefinition = TierDefinition {
-    name: "Tower",
-    radius: 4.4,
-    wall_height: 1.0,
-    blocks_units: true,
-    archer_spots: 3,
-    towers: 1,
-    tower_distance: 3.8,
-    health: 40.0,
-    price: 150,
-    boss: None,
-    wave_title: "They Can See It From the Village Now",
-    view_height: 40.0,
-};
-
 /// Low stone walls in place of the fence. It's about surviving.
 pub const KEEP: TierDefinition = TierDefinition {
     name: "Keep",
-    radius: 4.6,
+    radius: 4.1,
     wall_height: 1.6,
     blocks_units: true,
-    archer_spots: 3,
-    towers: 1,
-    tower_distance: 3.8,
-    health: 60.0,
-    price: 250,
+    archer_spots: 4,
+    health: 50.0,
+    price: 200,
     boss: None,
-    wave_title: "They're Investing in Walls",
-    view_height: 44.0,
+    wave_title: "They Can See It From the Village Now",
+    view_height: 41.0,
 };
 
 pub const CASTLE: TierDefinition = TierDefinition {
     name: "Castle",
-    radius: 5.9,
+    radius: 5.6,
     wall_height: 2.6,
     blocks_units: true,
-    archer_spots: 3,
-    towers: 1,
-    tower_distance: 5.1,
+    archer_spots: 5,
     health: 70.0,
     price: 400,
     boss: None,
@@ -129,17 +101,15 @@ pub enum Tier {
     #[default]
     RitualCircle,
     FortifiedCircle,
-    Tower,
     Keep,
     Castle,
 }
 
 impl Tier {
     /// Every tier, from the first to the last.
-    pub const ALL: [Tier; 5] = [
+    pub const ALL: [Tier; 4] = [
         Tier::RitualCircle,
         Tier::FortifiedCircle,
-        Tier::Tower,
         Tier::Keep,
         Tier::Castle,
     ];
@@ -148,7 +118,6 @@ impl Tier {
         match self {
             Tier::RitualCircle => &RITUAL_CIRCLE,
             Tier::FortifiedCircle => &FORTIFIED_CIRCLE,
-            Tier::Tower => &TOWER,
             Tier::Keep => &KEEP,
             Tier::Castle => &CASTLE,
         }
@@ -160,8 +129,7 @@ impl Tier {
     }
 }
 
-/// The castle has room for this many corner towers, one between each two gates, including
-/// those that come with the tier.
+/// The castle has room for this many corner towers, one between each two gates.
 pub const MAX_CORNER_TOWERS: u32 = 4;
 /// How many archers each corner tower has room for.
 pub const CORNER_TOWER_SPOTS: u32 = 3;
@@ -169,12 +137,15 @@ pub const CORNER_TOWER_SPOTS: u32 = 3;
 pub const CORNER_TOWER_TOP: f32 = 4.0;
 /// Archers on a corner tower walk on a circle with this radius.
 pub const CORNER_TOWER_PATROL_RADIUS: f32 = 0.5;
-/// Where on the ground corner tower number `index` of the given tier stands. The first two are
-/// at the back, seen from the camera.
-pub fn corner_tower_position(index: u32, tier: &TierDefinition) -> Vec3 {
+/// How far from the center of the castle corner towers stand.
+const CORNER_TOWER_DISTANCE: f32 = 4.85;
+
+/// Where on the ground corner tower number `index` stands. The first two are at the back, seen
+/// from the camera.
+pub fn corner_tower_position(index: u32) -> Vec3 {
     let corners = [(1.0, -1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let (x, z) = corners[index as usize % corners.len()];
-    Vec3::new(x, 0.0, z).normalize() * tier.tower_distance
+    Vec3::new(x, 0.0, z).normalize() * CORNER_TOWER_DISTANCE
 }
 
 /// The tier the castle has right now.
@@ -313,7 +284,6 @@ mod tests {
             assert!(bigger.health > smaller.health);
             assert!(bigger.price > smaller.price);
             assert!(bigger.view_height > smaller.view_height);
-            assert!(bigger.towers >= smaller.towers);
             assert!(bigger.archer_spots >= smaller.archer_spots);
         }
     }
@@ -364,9 +334,7 @@ mod tests {
             .id();
         let walked = |app: &App| app.world().get::<Transform>(walker).unwrap().translation.x;
 
-        app.world_mut()
-            .resource_mut::<MovingUp>()
-            .start(Tier::Tower);
+        app.world_mut().resource_mut::<MovingUp>().start(Tier::Keep);
         for _ in 0..9 {
             app.update();
         }
@@ -377,19 +345,17 @@ mod tests {
             app.update();
         }
         assert!(walked(&app) > 0.0);
-        assert_eq!(app.world().resource::<CurrentTier>().0, Tier::Tower);
+        assert_eq!(app.world().resource::<CurrentTier>().0, Tier::Keep);
     }
 
     #[test]
     fn towers_stand_inside_the_walls_but_never_in_the_circle() {
         // Half as wide as a tower.
         let half = 0.75;
-        for tier in Tier::ALL.map(Tier::definition) {
-            for index in 0..MAX_CORNER_TOWERS * tier.towers.min(1) {
-                let distance = corner_tower_position(index, tier).length();
-                assert!(distance - half > RITUAL_CIRCLE.radius, "{}", tier.name);
-                assert!(distance + half <= tier.radius + 0.2, "{}", tier.name);
-            }
+        for index in 0..MAX_CORNER_TOWERS {
+            let distance = corner_tower_position(index).length();
+            assert!(distance - half > RITUAL_CIRCLE.radius);
+            assert!(distance + half <= CASTLE.radius + 0.2);
         }
     }
 }

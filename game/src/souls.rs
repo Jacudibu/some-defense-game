@@ -54,8 +54,8 @@ const SWIRL_ANGLE: f32 = 2.5;
 const SWIRL_LIFT: f32 = 1.5;
 /// How far above the wall souls fly into the castle.
 const SWIRL_CLEARANCE: f32 = 1.0;
-/// Time between two souls that are released together, so they form a stream.
-pub const RELEASE_INTERVAL: f32 = 0.06;
+/// Time between two souls that are sent home together, so they form a stream.
+pub const SEND_INTERVAL: f32 = 0.06;
 /// When all souls are gathered at once, they take off in this many groups.
 const GATHER_GROUPS: usize = 12;
 const SOUL_COLOR: Color = Color::srgb(0.55, 0.95, 0.90);
@@ -150,13 +150,13 @@ pub fn soul(position: Vec3) -> impl Bundle {
     (Soul, soul_body(position))
 }
 
-/// Number `index` of several souls released together at `position`, on its way to the castle.
-pub fn released_soul(position: Vec3, index: u32) -> impl Bundle {
-    let delay = index as f32 * RELEASE_INTERVAL;
-    (
-        Swirling::new(position.with_y(0.0), delay),
-        soul_body(position),
-    )
+/// Sends a loose soul lying at `from` to the castle. If several are sent at once, a higher
+/// `index` takes off later, so they form a stream.
+pub fn send_home(commands: &mut Commands, soul: Entity, from: Vec3, index: usize) {
+    commands
+        .entity(soul)
+        .remove::<(Soul, Bouncing)>()
+        .insert(Swirling::new(from, index as f32 * SEND_INTERVAL));
 }
 
 fn soul_body(position: Vec3) -> impl Bundle {
@@ -256,10 +256,7 @@ pub fn pick_up_souls(
         for (soul, transform) in &souls {
             let distance = (transform.translation - player.translation).with_y(0.0);
             if distance.length_squared() < reach * reach {
-                commands
-                    .entity(soul)
-                    .remove::<Soul>()
-                    .insert(Swirling::new(transform.translation, 0.0));
+                send_home(&mut commands, soul, transform.translation, 0);
             }
         }
     }
@@ -276,11 +273,8 @@ fn gather_souls(
     }
     for (index, (soul, transform)) in souls.iter().enumerate() {
         // They take off a few at a time, but nobody has to wait long.
-        let delay = (index % GATHER_GROUPS) as f32 * RELEASE_INTERVAL;
-        commands
-            .entity(soul)
-            .remove::<(Soul, Bouncing)>()
-            .insert(Swirling::new(transform.translation, delay));
+        let group = index % GATHER_GROUPS;
+        send_home(&mut commands, soul, transform.translation, group);
     }
 }
 
@@ -552,13 +546,16 @@ mod tests {
     }
 
     #[test]
-    fn souls_released_together_arrive_one_after_another() {
+    fn souls_sent_together_arrive_one_after_another() {
         let mut app = app();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             20,
         )));
         for index in 0..5 {
-            app.world_mut().spawn(released_soul(Vec3::X * 5.0, index));
+            let delay = index as f32 * SEND_INTERVAL;
+            let from = Vec3::X * 5.0;
+            app.world_mut()
+                .spawn((Swirling::new(from, delay), soul_body(from)));
         }
 
         let mut counts = Vec::new();
@@ -720,7 +717,7 @@ mod tests {
         assert_eq!(souls(&mut app).len(), 31);
 
         app.world_mut()
-            .write_message(MovedUp(crate::tiers::Tier::Tower));
+            .write_message(MovedUp(crate::tiers::Tier::Keep));
         app.update();
         assert!(souls(&mut app).is_empty(), "nobody can pick them up");
         for _ in 0..3 {

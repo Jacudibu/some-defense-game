@@ -32,6 +32,6 @@ fn spawn_defenders(mut commands: Commands, starting: Res<StartingTier>) {
     for i in 0..4 {
         let angle = i as f32 / 4.0 * std::f32::consts::TAU;
         let direction = if i % 2 == 0 { 1.0 } else { -1.0 };
-        commands.spawn(skeleton_archer(angle, direction, tier));
+        commands.spawn(skeleton_archer(angle, direction));
     }
 }

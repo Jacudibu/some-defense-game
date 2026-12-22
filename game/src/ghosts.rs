@@ -1,14 +1,12 @@
-//! Ghosts (see `docs/gdd/economy.md`): they gather souls on their own and bring them back
-//! to the castle. Near it, they release their souls, which swirl the rest of the way and count
-//! once they arrive.
+//! Ghosts (see `docs/gdd/economy.md`): they gather souls on their own.
 //!
-//! Each ghost heads for the nearest soul that no other ghost is heading for, and
-//! keeps collecting until it's full or no souls are left. Souls it walks over on the way
-//! are picked up too. Then it walks back to the castle
-//! wall and unloads. With nothing to do, it waits at the wall. Souls that are still bouncing
-//! out of a monster are left alone until they settle.
+//! Each ghost heads for the nearest soul that no other ghost is heading for. When it touches
+//! souls, it sends all of them home at once, and they swirl to the castle on their own. Then
+//! it rests for a moment. With nothing to do, it goes back to the castle wall and waits.
+//! Souls that are still bouncing out of a monster are left alone until they settle.
 //!
-//! Ghosts are on [`Side::Neutral`], so monsters pass through them, but the castle still
+//! New ghosts rise from the ritual circle and leave through the gate closest to the nearest
+//! soul. They're on [`Side::Neutral`], so monsters pass through them, but the castle still
 //! blocks them, and they walk around it like ghouls do.
 
 use std::collections::HashSet;
@@ -21,9 +19,11 @@ use crate::{
     castle::direction_around_castle,
     collision::{Collider, Side},
     configure_game_systems,
+    ghouls::Leaving,
     movement::Velocity,
+    random::GameRng,
     shop::Purchases,
-    souls::{Bouncing, SOUL_RADIUS, Soul, pick_up_souls, released_soul},
+    souls::{Bouncing, SOUL_RADIUS, Soul, pick_up_souls, send_home},
     tiers::{CurrentTier, TierDefinition},
     upgrades::{Upgrade, level, speed_factor},
 };
@@ -31,42 +31,26 @@ use crate::{
 pub const GHOST_SPEED: f32 = 4.0;
 pub const GHOST_RADIUS: f32 = 0.35;
 pub const GHOST_HEIGHT: f32 = 1.0;
-/// How many souls a ghost carries before it returns to the castle.
-pub const GHOST_CAPACITY: u32 = 5;
+/// How long a ghost rests after sending souls home, in seconds.
+pub const GHOST_REST: f32 = 1.0;
 /// Each level of the speed upgrade adds this much of the base speed.
 pub const GHOST_SPEED_PER_LEVEL: f32 = 0.1;
-/// Each level of the capacity upgrade lets ghosts carry this many more souls.
-pub const GHOST_CAPACITY_PER_LEVEL: u32 = 1;
+/// Each level of the stamina upgrade makes ghosts recover faster by this much of the base rate.
+pub const GHOST_STAMINA_PER_LEVEL: f32 = 0.25;
 /// Slightly see-through.
 const GHOST_COLOR: Color = Color::srgba(0.80, 0.85, 0.95, 0.6);
-/// How close to the castle wall a ghost has to be to unload.
-const UNLOAD_DISTANCE: f32 = 0.3;
+/// How close to the castle wall ghosts wait.
+const WAITING_DISTANCE: f32 = 0.3;
 
-/// A ghost and what it's carrying.
-#[derive(Component, Debug, Clone, PartialEq)]
+/// A ghost and what it's up to.
+#[derive(Component, Debug, Default, Clone, PartialEq)]
 pub struct Ghost {
-    /// Souls carried right now.
-    pub carrying: u32,
-    /// Souls it can carry at once.
-    pub capacity: u32,
+    /// Souls it has sent home so far.
+    pub collected: u32,
     /// The soul it's heading for. No other ghost heads for the same soul.
     pub target: Option<Entity>,
-}
-
-impl Default for Ghost {
-    fn default() -> Self {
-        Self {
-            carrying: 0,
-            capacity: GHOST_CAPACITY,
-            target: None,
-        }
-    }
-}
-
-impl Ghost {
-    fn is_full(&self) -> bool {
-        self.carrying >= self.capacity
-    }
+    /// Seconds until it's done resting.
+    pub resting: f32,
 }
 
 /// Everything a ghost needs, standing at `position`.
@@ -100,11 +84,9 @@ impl Plugin for GhostsPlugin {
         app.add_systems(
             Update,
             (
-                (upgrade_ghost_capacity, steer_ghosts)
-                    .chain()
-                    .in_set(GameSystems::Steer),
+                steer_ghosts.in_set(GameSystems::Steer),
                 // After the player character, so that both never take the same soul.
-                (collect_souls, unload_at_castle)
+                collect_souls
                     .after(GameSystems::Move)
                     .after(pick_up_souls)
                     .before(GameSystems::Feedback),
@@ -115,7 +97,7 @@ impl Plugin for GhostsPlugin {
 
 /// Whether a ghost at `position` stands at the castle wall.
 fn at_castle(position: Vec3, tier: &TierDefinition) -> bool {
-    position.with_y(0.0).length() <= tier.radius + GHOST_RADIUS + UNLOAD_DISTANCE
+    position.with_y(0.0).length() <= tier.radius + GHOST_RADIUS + WAITING_DISTANCE
 }
 
 /// How fast ghosts move, with the current upgrades.
@@ -123,9 +105,20 @@ pub fn ghost_speed(purchases: Option<&Purchases>) -> f32 {
     GHOST_SPEED * speed_factor(level(purchases, Upgrade::GhostSpeed), GHOST_SPEED_PER_LEVEL)
 }
 
+/// How long ghosts rest after sending souls home, in seconds, with the current upgrades.
+pub fn ghost_rest(purchases: Option<&Purchases>) -> f32 {
+    GHOST_REST
+        / speed_factor(
+            level(purchases, Upgrade::GhostStamina),
+            GHOST_STAMINA_PER_LEVEL,
+        )
+}
+
 /// Picks each ghost's next soul, and steers it there or back to the castle.
 fn steer_ghosts(
-    mut ghosts: Query<(&Transform, &mut Velocity, &mut Ghost)>,
+    time: Res<Time>,
+    mut rng: ResMut<GameRng>,
+    mut ghosts: Query<(&Transform, &mut Velocity, &mut Ghost, Option<&mut Leaving>)>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
     purchases: Option<Res<Purchases>>,
     tier: Res<CurrentTier>,
@@ -133,22 +126,25 @@ fn steer_ghosts(
     let tier = tier.definition();
     let speed = ghost_speed(purchases.as_deref());
     // Souls that were picked up by someone else are gone, so their ghosts look again.
-    // Full ghosts, such as ones that filled up on souls they walked over, give up their
-    // soul for another ghost and head home.
-    for (_, _, mut ghost) in &mut ghosts {
-        let gone = ghost.target.is_some_and(|soul| !souls.contains(soul));
-        if ghost.target.is_some() && (gone || ghost.is_full()) {
+    for (_, _, mut ghost, _) in &mut ghosts {
+        if ghost.target.is_some_and(|soul| !souls.contains(soul)) {
             ghost.target = None;
         }
     }
     let mut claimed: HashSet<Entity> = ghosts
         .iter()
-        .filter_map(|(_, _, ghost)| ghost.target)
+        .filter_map(|(_, _, ghost, _)| ghost.target)
         .collect();
 
-    for (transform, mut velocity, mut ghost) in &mut ghosts {
+    for (transform, mut velocity, mut ghost, leaving) in &mut ghosts {
+        if ghost.resting > 0.0 {
+            ghost.resting -= time.delta_secs();
+            velocity.0 = Vec3::ZERO;
+            continue;
+        }
+
         let position = transform.translation.with_y(0.0);
-        if ghost.target.is_none() && !ghost.is_full() {
+        if ghost.target.is_none() {
             let nearest = souls
                 .iter()
                 .filter(|(soul, _)| !claimed.contains(soul))
@@ -162,80 +158,58 @@ fn steer_ghosts(
                 ghost.target = Some(soul);
             }
         }
+        let target = ghost
+            .target
+            .and_then(|soul| souls.get(soul).ok())
+            .map(|(_, soul)| soul.translation);
 
-        let destination = match ghost.target {
-            Some(soul) => souls.get(soul).ok().map(|(_, soul)| soul.translation),
-            // Full, or nothing left to collect: back to the nearest point of the wall.
-            None if !at_castle(position, tier) => {
-                Some(position.normalize_or(Vec3::Z) * (tier.radius + GHOST_RADIUS))
-            }
-            None => None,
-        };
+        if let Some(mut leaving) = leaving
+            && tier.blocks_units
+        {
+            velocity.0 = leaving.direction(position, GHOST_RADIUS, target, tier, &mut rng) * speed;
+            continue;
+        }
+
+        let destination = target.or_else(|| {
+            // Nothing left to collect: back to the nearest point of the wall.
+            (!at_castle(position, tier))
+                .then(|| position.normalize_or(Vec3::Z) * (tier.radius + GHOST_RADIUS))
+        });
         velocity.0 = destination.map_or(Vec3::ZERO, |destination| {
             direction_around_castle(position, destination, GHOST_RADIUS, tier) * speed
         });
     }
 }
 
-/// Gives every ghost the capacity of the current upgrade level: existing ghosts when
-/// the level changes, and new ghosts when they arrive.
-fn upgrade_ghost_capacity(purchases: Option<Res<Purchases>>, mut ghosts: Query<Mut<Ghost>>) {
-    let changed = purchases
-        .as_ref()
-        .is_some_and(|purchases| purchases.is_changed());
-    let capacity = GHOST_CAPACITY
-        + level(purchases.as_deref(), Upgrade::GhostCapacity) * GHOST_CAPACITY_PER_LEVEL;
-    for mut ghost in &mut ghosts {
-        if (changed || ghost.is_added()) && ghost.capacity != capacity {
-            ghost.capacity = capacity;
-        }
-    }
-}
-
-/// Ghosts pick up every soul they touch, not only the one they're heading for, until
-/// they're full.
+/// Ghosts send every soul they touch home, not only the one they're heading for, and then
+/// rest.
 fn collect_souls(
     mut commands: Commands,
     mut ghosts: Query<(&Transform, &mut Ghost)>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
+    purchases: Option<Res<Purchases>>,
 ) {
     let reach = GHOST_RADIUS + SOUL_RADIUS;
     let mut taken = HashSet::new();
     for (transform, mut ghost) in &mut ghosts {
+        if ghost.resting > 0.0 {
+            continue;
+        }
+        let mut sent = 0;
         for (soul, soul_transform) in &souls {
-            if ghost.is_full() {
-                break;
-            }
             let distance = (soul_transform.translation - transform.translation).with_y(0.0);
             if distance.length_squared() >= reach * reach || !taken.insert(soul) {
                 continue;
             }
-            commands.entity(soul).despawn();
-            ghost.carrying += 1;
-            if ghost.target == Some(soul) {
-                ghost.target = None;
-            }
+            send_home(&mut commands, soul, soul_transform.translation, sent);
+            sent += 1;
         }
-    }
-}
-
-/// Ghosts at the castle release what they carry, unless they're still collecting. The souls
-/// swirl the rest of the way on their own, one after another.
-fn unload_at_castle(
-    mut commands: Commands,
-    mut ghosts: Query<(&Transform, &mut Ghost)>,
-    tier: Res<CurrentTier>,
-) {
-    for (transform, mut ghost) in &mut ghosts {
-        let collecting = ghost.target.is_some() && !ghost.is_full();
-        if ghost.carrying == 0 || collecting || !at_castle(transform.translation, tier.definition())
-        {
-            continue;
+        if sent > 0 {
+            ghost.collected += sent as u32;
+            // It gives up a soul that's farther away, so others can take it in the meantime.
+            ghost.target = None;
+            ghost.resting = ghost_rest(purchases.as_deref());
         }
-        for index in 0..ghost.carrying {
-            commands.spawn(released_soul(transform.translation, index));
-        }
-        ghost.carrying = 0;
     }
 }
 
@@ -246,9 +220,9 @@ mod tests {
     use crate::{
         castle::CastlePlugin,
         collision::{Collision, CollisionPlugin},
+        ghouls::{GhoulsPlugin, gate_position},
         monsters::monster,
         movement::MovementPlugin,
-        random::GameRng,
         souls::{SOUL_VALUE, Souls, SoulsPlugin, soul},
         tiers::{CASTLE, StartingTier, Tier},
     };
@@ -269,6 +243,7 @@ mod tests {
                 CollisionPlugin,
                 CastlePlugin,
                 SoulsPlugin,
+                GhoulsPlugin,
                 GhostsPlugin,
             ))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -282,8 +257,8 @@ mod tests {
         app.world().resource::<Souls>().0
     }
 
-    fn carrying(app: &App, ghost: Entity) -> u32 {
-        app.world().get::<Ghost>(ghost).unwrap().carrying
+    fn state(app: &App, ghost: Entity) -> &Ghost {
+        app.world().get::<Ghost>(ghost).unwrap()
     }
 
     fn souls_left(app: &mut App) -> usize {
@@ -310,42 +285,63 @@ mod tests {
     }
 
     #[test]
-    fn ghosts_bring_souls_back_and_they_count_on_arrival() {
+    fn ghosts_send_souls_home_and_they_count_on_arrival() {
         let mut app = app();
         let ghost = spawn_ghost(&mut app);
-        for x in [-2.0, 0.0, 2.0] {
-            app.world_mut().spawn(soul(Vec3::new(x, 0.0, 12.0)));
-        }
+        app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 12.0)));
 
         run_until(&mut app, |app| souls_left(app) == 0);
-        assert_eq!(carrying(&app, ghost), 3);
-        assert_eq!(owned(&app), 0, "nothing counts before the ghost is back");
-
-        run_until(&mut app, |app| carrying(app, ghost) == 0);
-        assert_eq!(owned(&app), 0, "nothing counts before the souls arrive");
+        assert_eq!(state(&app, ghost).collected, 1);
+        assert_eq!(owned(&app), 0, "nothing counts before the soul arrives");
         let position = app.world().get::<Transform>(ghost).unwrap().translation;
-        assert!(at_castle(position, &CASTLE));
+        assert!(
+            !at_castle(position, &CASTLE),
+            "the ghost is still out there"
+        );
 
-        run_until(&mut app, |app| owned(app) == 3 * SOUL_VALUE);
-        // It can collect again.
-        app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 12.0)));
-        run_until(&mut app, |app| owned(app) == 4 * SOUL_VALUE);
+        run_until(&mut app, |app| owned(app) == SOUL_VALUE);
+        app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0)));
+        run_until(&mut app, |app| owned(app) == 2 * SOUL_VALUE);
     }
 
     #[test]
-    fn full_ghosts_return_without_picking_up_more() {
+    fn ghosts_send_all_souls_they_touch_at_once_and_then_rest() {
         let mut app = app();
-        let ghost = spawn_ghost(&mut app);
-        let total = GHOST_CAPACITY + 2;
-        for i in 0..total {
-            app.world_mut()
-                .spawn(soul(Vec3::new(i as f32 * 0.5, 0.0, 10.0)));
+        let position = Vec3::new(0.0, 0.0, 12.0);
+        let ghost = app.world_mut().spawn(ghost(position)).id();
+        for x in [-0.3, 0.0, 0.3, 2.0] {
+            app.world_mut().spawn(soul(position + Vec3::X * x));
         }
+        app.update();
+        assert_eq!(state(&app, ghost).collected, 3);
+        assert_eq!(souls_left(&mut app), 1);
 
-        run_until(&mut app, |app| carrying(app, ghost) == GHOST_CAPACITY);
-        assert_eq!(souls_left(&mut app), 2);
-        run_until(&mut app, |app| owned(app) >= GHOST_CAPACITY * SOUL_VALUE);
-        assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
+        // Another soul right on top of it has to wait.
+        let resting_at = app.world().get::<Transform>(ghost).unwrap().translation;
+        app.world_mut().spawn(soul(resting_at));
+        let mut rested = 0.0;
+        while state(&app, ghost).collected == 3 {
+            app.update();
+            rested += 0.05;
+            assert!(rested < 5.0, "it never woke up");
+        }
+        assert!((rested - GHOST_REST).abs() < 0.11, "{rested}");
+    }
+
+    #[test]
+    fn new_ghosts_leave_through_the_gate_closest_to_the_nearest_soul() {
+        let mut app = app();
+        let ghost = (ghost(Vec3::new(0.2, 0.0, 0.1)), Leaving::default());
+        let ghost = app.world_mut().spawn(ghost).id();
+        app.world_mut().spawn(soul(Vec3::new(-15.0, 0.0, 4.0)));
+        run_until(&mut app, |app| app.world().get::<Leaving>(ghost).is_none());
+
+        let left_at = app.world().get::<Transform>(ghost).unwrap().translation;
+        assert!(
+            left_at.distance(gate_position(3, &CASTLE)) < 0.8,
+            "{left_at}"
+        );
+        run_until(&mut app, |app| owned(app) == SOUL_VALUE);
     }
 
     #[test]
@@ -361,57 +357,6 @@ mod tests {
         assert!(target(first).is_some());
         assert!(target(second).is_some());
         assert_ne!(target(first), target(second));
-    }
-
-    #[test]
-    fn ghosts_pick_up_souls_they_walk_over() {
-        let mut app = app();
-        let ghost = spawn_ghost(&mut app);
-        let far = app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0))).id();
-        app.update();
-        assert_eq!(app.world().get::<Ghost>(ghost).unwrap().target, Some(far));
-
-        // A soul that drops right in the ghost's way.
-        let position = app.world().get::<Transform>(ghost).unwrap().translation;
-        let on_the_way = app.world_mut().spawn(soul(position + Vec3::Z * 1.5)).id();
-
-        run_until(&mut app, |app| app.world().get_entity(on_the_way).is_err());
-        assert_eq!(carrying(&app, ghost), 1);
-        assert_eq!(app.world().get::<Ghost>(ghost).unwrap().target, Some(far));
-    }
-
-    /// A ghost that fills up on a soul it walks over must give up the soul it was
-    /// heading for and bring its haul home, instead of waiting on that soul forever.
-    #[test]
-    fn ghosts_filled_on_the_way_go_home() {
-        let mut app = app();
-        let ghost = spawn_ghost(&mut app);
-        let far = app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0))).id();
-        app.update();
-        app.world_mut().get_mut::<Ghost>(ghost).unwrap().carrying = GHOST_CAPACITY - 1;
-        let position = app.world().get::<Transform>(ghost).unwrap().translation;
-        app.world_mut().spawn(soul(position + Vec3::Z * 1.5));
-
-        run_until(&mut app, |app| owned(app) >= GHOST_CAPACITY * SOUL_VALUE);
-
-        assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
-        assert!(
-            app.world().get_entity(far).is_ok(),
-            "the far soul is left for later"
-        );
-    }
-
-    #[test]
-    fn ghosts_dont_pick_up_souls_once_full() {
-        let mut app = app();
-        let position = Vec3::new(0.0, 0.0, 12.0);
-        let ghost = app.world_mut().spawn(ghost(position)).id();
-        app.world_mut().get_mut::<Ghost>(ghost).unwrap().carrying = GHOST_CAPACITY;
-        app.world_mut().spawn(soul(position));
-        app.update();
-
-        assert_eq!(souls_left(&mut app), 1);
-        assert_eq!(carrying(&app, ghost), GHOST_CAPACITY);
     }
 
     #[test]
@@ -469,18 +414,15 @@ mod tests {
     }
 
     #[test]
-    fn capacity_upgrades_let_ghosts_carry_more() {
+    fn stamina_upgrades_shorten_the_rest() {
         let mut app = app();
-        let existing = spawn_ghost(&mut app);
-        app.update();
-        set_level(&mut app, Upgrade::GhostCapacity, 2);
-        let new = spawn_ghost(&mut app);
+        set_level(&mut app, Upgrade::GhostStamina, 4);
+        let position = Vec3::new(0.0, 0.0, 12.0);
+        let ghost = app.world_mut().spawn(ghost(position)).id();
+        app.world_mut().spawn(soul(position));
         app.update();
 
-        for ghost in [existing, new] {
-            let capacity = app.world().get::<Ghost>(ghost).unwrap().capacity;
-            assert_eq!(capacity, GHOST_CAPACITY + 2 * GHOST_CAPACITY_PER_LEVEL);
-        }
+        assert!((state(&app, ghost).resting - GHOST_REST / 2.0).abs() < 1e-4);
     }
 
     #[test]

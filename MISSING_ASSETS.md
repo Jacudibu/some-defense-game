@@ -28,7 +28,7 @@ Buildings are made of simple shapes for now, in `game/src/castle_models.rs`. All
 - [ ] Fortified circle: a bone palisade and standing stones around the ritual circle
 - [ ] Keep: low stone walls with battlements in place of the palisade
 - [ ] Castle: high walls with a gatehouse at each of the four gates, around the keep
-- [ ] Corner tower: a round tower with battlements. The first one comes with the tower tier, and the castle has up to four.
+- [ ] Corner tower: a round tower with battlements. The castle has up to four.
 
 ## Sounds
 

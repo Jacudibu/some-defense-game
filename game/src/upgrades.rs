@@ -48,7 +48,7 @@ pub enum Upgrade {
     SkeletonArcherFireRate,
     SkeletonArcherDamage,
     GhostSpeed,
-    GhostCapacity,
+    GhostStamina,
     DeathKnightSpeed,
     DeathKnightDamage,
     PlayerSpeed,
@@ -68,7 +68,7 @@ impl Upgrade {
         Upgrade::SkeletonArcherFireRate,
         Upgrade::SkeletonArcherDamage,
         Upgrade::GhostSpeed,
-        Upgrade::GhostCapacity,
+        Upgrade::GhostStamina,
         Upgrade::DeathKnightSpeed,
         Upgrade::DeathKnightDamage,
     ];
@@ -80,7 +80,7 @@ impl Upgrade {
             Upgrade::SkeletonArcherFireRate | Upgrade::SkeletonArcherDamage => {
                 UpgradeOwner::Unit(UnitKind::SkeletonArcher)
             }
-            Upgrade::GhostSpeed | Upgrade::GhostCapacity => UpgradeOwner::Unit(UnitKind::Ghost),
+            Upgrade::GhostSpeed | Upgrade::GhostStamina => UpgradeOwner::Unit(UnitKind::Ghost),
             Upgrade::DeathKnightSpeed | Upgrade::DeathKnightDamage => {
                 UpgradeOwner::Unit(UnitKind::DeathKnight)
             }
@@ -100,7 +100,7 @@ impl Upgrade {
                 "Damage"
             }
             Upgrade::SkeletonArcherFireRate => "Fire rate",
-            Upgrade::GhostCapacity => "Capacity",
+            Upgrade::GhostStamina => "Stamina",
             Upgrade::PlayerMagnet => "Magnet",
             Upgrade::CastleHealth => "HP",
             Upgrade::CastleThorns => "Thorns",
@@ -126,7 +126,7 @@ impl Upgrade {
             Upgrade::SkeletonArcherFireRate => 12,
             Upgrade::SkeletonArcherDamage => 12,
             Upgrade::GhostSpeed => 8,
-            Upgrade::GhostCapacity => 10,
+            Upgrade::GhostStamina => 10,
             Upgrade::DeathKnightSpeed => 25,
             Upgrade::DeathKnightDamage => 35,
             Upgrade::PlayerSpeed => 8,

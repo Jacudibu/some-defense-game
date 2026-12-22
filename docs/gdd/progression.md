@@ -15,14 +15,13 @@ The castle starts as a **ritual circle** and is fortified step by step. Nobody k
 |---|---|---|---|---|
 | Ritual circle | Chalk, candles, a few skulls | Ghouls, ghosts | Slimes, beasts | Slime King |
 | Fortified circle | Bone palisade, standing stones | Skeleton archers, zombie squads | Villagers, stray dogs, maybe goblins | Angry mayor |
-| Tower | A wider fence with a tower at the back | More range for archers | Militia, adventurers, priests | A named hero |
-| Keep | Low stone walls instead of the fence | Thorns, more health | Open | None |
-| Castle | High walls, gates, up to four corner towers | Death knights, room for more archers | Paladins, a royal army | The King |
+| Keep | Low stone walls instead of the fence | Thorns, room for more archers | Militia, adventurers, priests | A named hero |
+| Castle | High walls, gates, up to four corner towers | Death knights, more range for archers on its towers | Paladins, a royal army | The King |
 | Dark citadel | Spires and green fire | The big stuff | Giants, and whatever else is left | Open |
 
-Each tier **keeps what the last one built**, and **nothing ever obstructs the ritual circle** in the middle. New ghouls and death knights rise from it, and once there are walls, they leave through the gate closest to the nearest attacker. Not every tier makes archers stronger, and not every tier needs a boss: the smaller steps only cost souls.
+Each tier **keeps what the last one built**, and **nothing ever obstructs the ritual circle** in the middle. New ghouls, death knights and ghosts rise from it. Once there are walls, they leave through the gate closest to the nearest attacker, or to the nearest soul for ghosts. Not every tier makes archers stronger, and not every tier needs a boss: the smaller steps only cost souls.
 
-Once the castle stands, the player can add **corner towers**, one at a time, until there are four with the one from the tower tier. Each one has room for more archers.
+Once the castle stands, the player can add **corner towers**, up to four, one at a time. Each one has room for more archers, who throw farther from up there. Towers only come with the castle, because a single one without walls around it looks out of place.
 
 Until there are assets, each tier is built from simple shapes. Every tier stays round, because collisions only support cylinders (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
 
@@ -74,6 +73,7 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 
 ## Storytelling
 
+- **The wave bar** at the top of the screen shows the next three waves approaching from the right. A wave starts when it reaches the left end. Waves with a boss have a bigger marker.
 - **Wave announcements:** each wave has a title, such as "Wave 7: The Farmers' Union".
 - **Biographies:** one line per unit in the info panel, such as "Afraid of geese".
 - **The newspaper:** when the castle falls, a front page reports it: "Mighty evil finally slain". It covers how long the castle stood, the defender with the most kills, and who landed the final blow.
@@ -83,5 +83,4 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 - [ ] Does the dark lord grow with the zoom, so the character stays visible?
 - [ ] How do sprites and the unit panel stay readable when zoomed far out?
 - [ ] What does infamy unlock?
-- [ ] Do we need a step between the fortified circle and the tower, too, such as a wooden watchtower?
 - [ ] Is the early game fun without a ranged unit? Archers come with the fortified circle, after the Slime King.
