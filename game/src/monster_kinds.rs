@@ -38,7 +38,7 @@ pub struct MonsterDefinition {
 }
 
 const SLIME_SPRITE: &str = "sprites/slime.png";
-const SLIME_SPEED: f32 = 1.5;
+const SLIME_SPEED: f32 = 1.2;
 const SLIME_KNOCKBACK: f32 = 0.8;
 const SLIME_RADIUS: f32 = 0.45;
 const SLIME_HEIGHT: f32 = 1.2;
@@ -87,7 +87,7 @@ pub const THE_SLIME_KING: MonsterDefinition = MonsterDefinition {
     color: Color::srgb(0.95, 0.75, 0.20),
     health: 120.0,
     souls: 40,
-    speed: 0.9,
+    speed: 0.7,
     knockback: 2.5,
     knockback_taken: 0.25,
     radius: 1.7,
