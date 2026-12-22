@@ -4,7 +4,8 @@
 //! Each collector heads for the nearest coin that no other collector is heading for, and
 //! keeps collecting until it's full or no coins are left. Coins it walks over on the way
 //! are picked up too. Then it walks back to the castle
-//! wall and unloads. With nothing to do, it waits at the wall.
+//! wall and unloads. With nothing to do, it waits at the wall. Coins that are still bouncing
+//! out of a monster are left alone until they settle.
 //!
 //! Collectors are on [`Side::Neutral`], so monsters pass through them, but the castle still
 //! blocks them, and they walk around it like knights do.
@@ -19,7 +20,7 @@ use crate::{
     castle::{CASTLE_RADIUS, direction_around_castle},
     collision::{Collider, Side},
     configure_game_systems,
-    gold::{COIN_RADIUS, COIN_VALUE, Coin, Gold, pick_up_coins},
+    gold::{Bouncing, COIN_RADIUS, COIN_VALUE, Coin, Gold, pick_up_coins},
     movement::Velocity,
     shop::Purchases,
     upgrades::{Upgrade, level, speed_factor},
@@ -116,7 +117,7 @@ fn at_castle(position: Vec3) -> bool {
 /// Picks each collector's next coin, and steers it there or back to the castle.
 fn steer_collectors(
     mut collectors: Query<(&Transform, &mut Velocity, &mut Collector)>,
-    coins: Query<(Entity, &Transform), With<Coin>>,
+    coins: Query<(Entity, &Transform), (With<Coin>, Without<Bouncing>)>,
     purchases: Option<Res<Purchases>>,
 ) {
     let speed = COLLECTOR_SPEED
@@ -189,7 +190,7 @@ fn upgrade_collector_capacity(
 fn collect_coins(
     mut commands: Commands,
     mut collectors: Query<(&Transform, &mut Collector)>,
-    coins: Query<(Entity, &Transform), With<Coin>>,
+    coins: Query<(Entity, &Transform), (With<Coin>, Without<Bouncing>)>,
 ) {
     let reach = COLLECTOR_RADIUS + COIN_RADIUS;
     let mut taken = HashSet::new();
@@ -457,5 +458,23 @@ mod tests {
                 COLLECTOR_CAPACITY + 2 * COLLECTOR_CAPACITY_PER_LEVEL
             );
         }
+    }
+
+    #[test]
+    fn collectors_ignore_coins_that_are_still_bouncing() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        app.world_mut().spawn((
+            coin(Vec3::new(0.0, 0.0, 10.0)),
+            Bouncing {
+                velocity: Vec3::Y * 100.0,
+            },
+        ));
+        app.update();
+
+        assert_eq!(
+            app.world().get::<Collector>(collector).unwrap().target,
+            None
+        );
     }
 }

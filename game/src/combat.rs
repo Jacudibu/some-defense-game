@@ -58,6 +58,8 @@ pub struct HitLanded {
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct MonsterKilled {
     pub position: Vec3,
+    /// The direction the killing blow would have knocked the monster, along the ground.
+    pub direction: Vec3,
 }
 
 pub struct CombatPlugin;
@@ -148,6 +150,7 @@ fn resolve_collisions(
             commands.entity(collision.monster).despawn();
             killed.write(MonsterKilled {
                 position: monster_transform.translation,
+                direction,
             });
         } else {
             commands
@@ -312,7 +315,8 @@ mod tests {
         assert_eq!(
             app.world().resource::<Killed>().0,
             vec![MonsterKilled {
-                position: Vec3::new(0.5, 0.0, 0.0)
+                position: Vec3::new(0.5, 0.0, 0.0),
+                direction: Vec3::X,
             }]
         );
     }
