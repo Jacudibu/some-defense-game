@@ -161,7 +161,7 @@ impl Waves {
     }
 
     /// A random group for the current wave. If somebody appears for the first time, it's one
-    /// that they're in.
+    /// that they're in, and a boss brings a group that fits.
     fn random_group(&self, rng: &mut GameRng) -> &'static WaveGroup {
         let mut groups: Vec<&'static WaveGroup> = GROUPS
             .iter()
@@ -169,8 +169,9 @@ impl Waves {
             .filter(|group| self.has_arrived(group.members[0].0))
             .collect();
         for debut in self.debuts(self.number) {
-            if groups.iter().any(|group| group.contains(debut)) {
-                groups.retain(|group| group.contains(debut));
+            let somebody = debut.definition().arrives_with.unwrap_or(debut);
+            if groups.iter().any(|group| group.contains(somebody)) {
+                groups.retain(|group| group.contains(somebody));
             }
         }
         if groups.is_empty() {
@@ -583,5 +584,24 @@ mod tests {
             let first = Waves::at(15, &[0, 11]).random_group(&mut rng);
             assert!(first.contains(MonsterKind::StrayDog));
         }
+    }
+
+    #[test]
+    fn the_mayor_arrives_once_eight_waves_after_the_fence() {
+        let mayor = MonsterKind::AngryMayor;
+        for fence in [8, 11, 20] {
+            let waves = Waves::at(fence + 5, &[0, fence]);
+            let arrivals: Vec<u32> = (1..100)
+                .filter(|wave| waves.bosses(*wave).any(|boss| boss == mayor))
+                .collect();
+            assert_eq!(arrivals, [fence + 8]);
+
+            let mut rng = GameRng::seeded(4);
+            for _ in 0..50 {
+                let group = Waves::at(fence + 8, &[0, fence]).random_group(&mut rng);
+                assert!(group.contains(MonsterKind::Villager));
+            }
+        }
+        assert_eq!(Waves::at(50, &[0]).arrival(mayor), None);
     }
 }

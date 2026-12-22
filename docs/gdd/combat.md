@@ -25,6 +25,7 @@ Monsters come in kinds. They all walk straight to the castle and fight by runnin
 | Slime King (boss) | 120 | 40 | 8, once |
 | Villager | 10 | 3 | 2 after the fence |
 | Stray dog | 2 | 1 | 4 after the fence |
+| Angry mayor (boss) | 300 | 80 | 8 after the fence, once |
 
 All slimes share one white sprite, tinted with their color, and the same speed, knockback and size. Villagers are a little faster and harder to push around, and come in smaller groups. Stray dogs are fragile, but faster than ghouls, so only the dark lord can catch up with them.
 

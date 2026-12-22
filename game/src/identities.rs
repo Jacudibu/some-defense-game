@@ -93,6 +93,13 @@ pub const SLIME_KING: IdentityPool = IdentityPool {
     biographies: &["Inherited the pond from his mother, the previous puddle."],
 };
 
+/// There's only one mayor, too.
+pub const MAYOR: IdentityPool = IdentityPool {
+    names: &["Mayor Crumb"],
+    ages: 58..=58,
+    biographies: &["Re-elected six times. Nobody else wanted to."],
+};
+
 /// Dogs without a home, but with opinions.
 pub const DOGS: IdentityPool = IdentityPool {
     names: &[

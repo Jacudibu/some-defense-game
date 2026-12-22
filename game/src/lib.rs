@@ -223,4 +223,63 @@ mod tests {
         let defended = dog_attack(8, 3, 20);
         assert!(defended > full / 2.0, "{defended}");
     }
+
+    /// Fifteen ghouls and three levels of upgrades cost about 800 souls. That's less than what
+    /// a run brings in until the mayor shows up.
+    #[test]
+    fn a_sensible_army_defeats_the_mayor() {
+        use crate::{
+            monster_kinds::MonsterKind,
+            shop::Purchases,
+            tiers::{DefeatedBosses, StartingTier, Tier},
+            upgrades::Upgrade,
+            waves::Waves,
+        };
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(8))
+            .insert_resource(StartingTier(Tier::FortifiedCircle))
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                30,
+            )))
+            .add_plugins(GamePlugin);
+        app.update();
+
+        // The fence was built in wave 9, so the mayor comes with wave 17.
+        app.insert_resource(Waves::at(16, &[0, 9]));
+        let mut purchases = Purchases::default();
+        for upgrade in [
+            Upgrade::GhoulDamage,
+            Upgrade::GhoulSpeed,
+            Upgrade::SkeletonArcherDamage,
+            Upgrade::SkeletonArcherFireRate,
+            Upgrade::CastleHealth,
+        ] {
+            purchases.set_bought(upgrade, 3);
+        }
+        app.insert_resource(purchases);
+        for i in 0..15 {
+            let direction = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X;
+            app.world_mut().spawn(ghouls::ghoul(direction * 6.0));
+        }
+        for i in 0..3 {
+            let archer = skeleton_archers::skeleton_archer(i as f32 * 2.0, 1.0);
+            app.world_mut().spawn(archer);
+        }
+
+        // Up to four waves after the mayor arrived.
+        while app.world().resource::<Waves>().number <= 21 {
+            app.update();
+            let state = app.world().resource::<State<GameState>>();
+            assert_eq!(*state.get(), GameState::Playing, "the castle fell");
+            let defeated = app.world().resource::<DefeatedBosses>();
+            if defeated.contains(MonsterKind::AngryMayor) {
+                return;
+            }
+        }
+        panic!("the mayor is still standing");
+    }
 }

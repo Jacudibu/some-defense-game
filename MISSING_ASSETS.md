@@ -15,6 +15,7 @@ Each item names the file it should go in and what the game uses in the meantime.
 - [ ] Death knight: `sprites/death_knight.png`, a tall, nearly black quad for now
 - [ ] Villager: `sprites/villager.png`, an orange quad for now. Half as wide as tall.
 - [ ] Stray dog: `sprites/stray_dog.png`, a flat brown quad for now. One and a half times as wide as tall.
+- [ ] Angry mayor: `sprites/angry_mayor.png`, a very large red quad for now. About half as wide as tall.
 - [ ] Ghoul: `sprites/ghoul.png`, a blue quad for now
 - [ ] Skeleton archer: `sprites/skeleton_archer.png`, a teal quad for now
 - [ ] Ghost: `sprites/ghost.png`, a see-through pale blue quad for now. The game makes it see-through, so the sprite itself can be solid.

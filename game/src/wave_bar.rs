@@ -233,4 +233,19 @@ mod tests {
         assert_eq!(shown(&mut app), 1, "now it is");
         assert_eq!(markers(&mut app)[0].0, (king + 1).to_string());
     }
+
+    #[test]
+    fn the_mayor_shows_up_three_waves_ahead() {
+        let mut app = app();
+        app.insert_resource(crate::tiers::CurrentTier(
+            crate::tiers::Tier::FortifiedCircle,
+        ));
+        // The fence was built in wave 10.
+        app.insert_resource(Waves::at(15, &[0, 10]));
+        app.update();
+        let markers = markers(&mut app);
+        assert_eq!(markers[2].0, "18");
+        assert_eq!(markers[2].2, BOSS_MARKER_SIZE);
+        assert_eq!(markers[1].2, MARKER_SIZE);
+    }
 }

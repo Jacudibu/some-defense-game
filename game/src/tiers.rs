@@ -78,7 +78,7 @@ pub const KEEP: TierDefinition = TierDefinition {
     archer_spots: 4,
     health: 50.0,
     price: 200,
-    boss: None,
+    boss: Some(MonsterKind::AngryMayor),
     wave_title: "They're Investing in Walls",
     view_height: 41.0,
 };

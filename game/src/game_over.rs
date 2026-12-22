@@ -80,6 +80,16 @@ fn counted(count: u64, thing: &str) -> String {
     format!("{count} {thing}{plural}")
 }
 
+/// `thing` with the right article, such as "a ghoul" or "an angry mayor".
+fn with_article(thing: &str) -> String {
+    let article = if thing.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} {thing}")
+}
+
 fn duration_text(duration: Duration) -> String {
     let (minutes, seconds) = (duration.as_secs() / 60, duration.as_secs() % 60);
     match (minutes, seconds) {
@@ -112,8 +122,9 @@ fn final_blow_story(fell: Option<&CastleFell>) -> String {
         biography,
     } = attacker;
     format!(
-        "{name}, a {kind} aged {age}, landed the final blow. What we know about {} so \
+        "{name}, {} aged {age}, landed the final blow. What we know about {} so \
          far: \"{biography}\"",
+        with_article(&kind),
         name.replacen("The ", "the ", 1)
     )
 }
@@ -122,8 +133,8 @@ fn final_blow_story(fell: Option<&CastleFell>) -> String {
 fn best_defender_story(best: Option<(Option<(&str, &str)>, u32)>) -> String {
     match best {
         Some((Some((name, kind)), kills)) => format!(
-            "{name}, a {}, is wanted for {}. Do not approach. Do not make eye contact.",
-            kind.to_lowercase(),
+            "{name}, {}, is wanted for {}. Do not approach. Do not make eye contact.",
+            with_article(&kind.to_lowercase()),
             counted(kills.into(), "kill")
         ),
         Some((None, kills)) => format!(
@@ -457,5 +468,11 @@ mod tests {
             ),
             "{story}"
         );
+    }
+
+    #[test]
+    fn kinds_get_the_right_article() {
+        assert_eq!(with_article("ghoul"), "a ghoul");
+        assert_eq!(with_article("angry mayor"), "an angry mayor");
     }
 }

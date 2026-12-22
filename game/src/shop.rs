@@ -846,12 +846,19 @@ mod tests {
     #[test]
     fn each_tier_can_be_bought_once_until_the_last() {
         let mut app = app_at(Tier::RitualCircle);
-        app.world_mut()
-            .resource_mut::<DefeatedBosses>()
-            .add(MonsterKind::SlimeKing);
         set_souls(&mut app, 10_000);
-        app.update();
         for tier in &Tier::ALL[1..] {
+            if let Some(boss) = tier.definition().boss {
+                let before = app.world().resource::<CurrentTier>().0;
+                app.update();
+                let (text, disabled) = button_text(&mut app, ShopItem::NextTier);
+                assert!(disabled && text.contains("beat"), "{text}");
+                request(&mut app, ShopItem::NextTier);
+                wait_for_tier(&mut app);
+                assert_eq!(app.world().resource::<CurrentTier>().0, before);
+                app.world_mut().resource_mut::<DefeatedBosses>().add(boss);
+            }
+            app.update();
             let before = souls(&app);
             let (text, disabled) = button_text(&mut app, ShopItem::NextTier);
             let definition = tier.definition();

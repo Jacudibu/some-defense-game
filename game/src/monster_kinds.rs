@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    identities::{DOGS, HUMANS, IdentityPool, SLIME_KING, SLIMES},
+    identities::{DOGS, HUMANS, IdentityPool, MAYOR, SLIME_KING, SLIMES},
     tiers::Tier,
 };
 
@@ -44,6 +44,8 @@ pub struct MonsterDefinition {
     pub debut_title: &'static str,
     /// Bosses arrive once, on their own, in their first wave. They never join the random mix.
     pub boss: bool,
+    /// Who comes along when a boss arrives.
+    pub arrives_with: Option<MonsterKind>,
 }
 
 const SLIME_SPRITE: &str = "sprites/slime.png";
@@ -69,6 +71,7 @@ pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     first_wave: 1,
     debut_title: "Something Green This Way Comes",
     boss: false,
+    arrives_with: None,
 };
 
 pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
@@ -107,6 +110,7 @@ pub const THE_SLIME_KING: MonsterDefinition = MonsterDefinition {
     first_wave: 8,
     debut_title: "It Turns Out They Have a King",
     boss: true,
+    arrives_with: Some(MonsterKind::GreenSlime),
     ..GREEN_SLIME
 };
 
@@ -128,6 +132,7 @@ pub const VILLAGER: MonsterDefinition = MonsterDefinition {
     first_wave: 2,
     debut_title: "They Can See It From the Village Now",
     boss: false,
+    arrives_with: None,
 };
 
 /// The first fast ones. They outrun ghouls, but not the dark lord.
@@ -148,6 +153,27 @@ pub const STRAY_DOG: MonsterDefinition = MonsterDefinition {
     first_wave: 4,
     debut_title: "Somebody Let the Dogs Out",
     boss: false,
+    arrives_with: None,
+};
+
+/// The second boss, here to complain in person. No fence was ever approved.
+pub const ANGRY_MAYOR: MonsterDefinition = MonsterDefinition {
+    name: "Angry mayor",
+    identities: &MAYOR,
+    color: Color::srgb(0.75, 0.12, 0.18),
+    health: 300.0,
+    souls: 80,
+    speed: 0.6,
+    knockback: 2.5,
+    knockback_taken: 0.25,
+    radius: 1.1,
+    height: 4.0,
+    width: 2.2,
+    first_wave: 8,
+    debut_title: "The Mayor Would Like a Word",
+    boss: true,
+    arrives_with: Some(MonsterKind::Villager),
+    ..VILLAGER
 };
 
 /// A kind of monster. Every monster carries its kind as a component.
@@ -159,16 +185,18 @@ pub enum MonsterKind {
     SlimeKing,
     Villager,
     StrayDog,
+    AngryMayor,
 }
 
 impl MonsterKind {
-    pub const ALL: [MonsterKind; 6] = [
+    pub const ALL: [MonsterKind; 7] = [
         MonsterKind::GreenSlime,
         MonsterKind::RedSlime,
         MonsterKind::BlueSlime,
         MonsterKind::SlimeKing,
         MonsterKind::Villager,
         MonsterKind::StrayDog,
+        MonsterKind::AngryMayor,
     ];
 
     pub fn definition(self) -> &'static MonsterDefinition {
@@ -179,6 +207,7 @@ impl MonsterKind {
             MonsterKind::SlimeKing => &THE_SLIME_KING,
             MonsterKind::Villager => &VILLAGER,
             MonsterKind::StrayDog => &STRAY_DOG,
+            MonsterKind::AngryMayor => &ANGRY_MAYOR,
         }
     }
 }
