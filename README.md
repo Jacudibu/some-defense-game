@@ -9,7 +9,7 @@ A castle stands in the middle of a plain, and monsters swarm toward it from all 
 | Input | Action |
 |---|---|
 | WASD | Move your character. Touching a monster hits it, touching a soul collects it. |
-| 1, 2, 3 or the shop buttons | Buy a knight, an archer or a collector |
+| 1, 2, 3 or the shop buttons | Buy a death knight, a skeleton archer or a ghost |
 | Shop buttons | Buy upgrades |
 | R or Enter | Start a new run after the castle falls |
 

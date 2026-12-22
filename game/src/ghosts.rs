@@ -1,14 +1,14 @@
-//! Collectors (see `docs/gdd/economy.md`): they gather souls on their own and bring them back
+//! Ghosts (see `docs/gdd/economy.md`): they gather souls on their own and bring them back
 //! to the castle. Those souls only count once they arrive there.
 //!
-//! Each collector heads for the nearest soul that no other collector is heading for, and
+//! Each ghost heads for the nearest soul that no other ghost is heading for, and
 //! keeps collecting until it's full or no souls are left. Souls it walks over on the way
 //! are picked up too. Then it walks back to the castle
 //! wall and unloads. With nothing to do, it waits at the wall. Souls that are still bouncing
 //! out of a monster are left alone until they settle.
 //!
-//! Collectors are on [`Side::Neutral`], so monsters pass through them, but the castle still
-//! blocks them, and they walk around it like knights do.
+//! Ghosts are on [`Side::Neutral`], so monsters pass through them, but the castle still
+//! blocks them, and they walk around it like death knights do.
 
 use std::collections::HashSet;
 
@@ -26,78 +26,79 @@ use crate::{
     upgrades::{Upgrade, level, speed_factor},
 };
 
-pub const COLLECTOR_SPEED: f32 = 4.0;
-pub const COLLECTOR_RADIUS: f32 = 0.35;
-pub const COLLECTOR_HEIGHT: f32 = 1.0;
-/// How many souls a collector carries before it returns to the castle.
-pub const COLLECTOR_CAPACITY: u32 = 5;
+pub const GHOST_SPEED: f32 = 4.0;
+pub const GHOST_RADIUS: f32 = 0.35;
+pub const GHOST_HEIGHT: f32 = 1.0;
+/// How many souls a ghost carries before it returns to the castle.
+pub const GHOST_CAPACITY: u32 = 5;
 /// Each level of the speed upgrade adds this much of the base speed.
-pub const COLLECTOR_SPEED_PER_LEVEL: f32 = 0.1;
-/// Each level of the capacity upgrade lets collectors carry this many more souls.
-pub const COLLECTOR_CAPACITY_PER_LEVEL: u32 = 1;
-const COLLECTOR_COLOR: Color = Color::srgb(0.80, 0.85, 0.95);
-/// How close to the castle wall a collector has to be to unload.
+pub const GHOST_SPEED_PER_LEVEL: f32 = 0.1;
+/// Each level of the capacity upgrade lets ghosts carry this many more souls.
+pub const GHOST_CAPACITY_PER_LEVEL: u32 = 1;
+/// Slightly see-through.
+const GHOST_COLOR: Color = Color::srgba(0.80, 0.85, 0.95, 0.6);
+/// How close to the castle wall a ghost has to be to unload.
 const UNLOAD_DISTANCE: f32 = 0.3;
 
-/// A collector handed over its souls at the castle.
+/// A ghost handed over its souls at the castle.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HaulUnloaded {
     pub souls: u32,
 }
 
-/// A collector and what it's carrying.
+/// A ghost and what it's carrying.
 #[derive(Component, Debug, Clone, PartialEq)]
-pub struct Collector {
+pub struct Ghost {
     /// Souls carried right now.
     pub carrying: u32,
     /// Souls it can carry at once.
     pub capacity: u32,
-    /// The soul it's heading for. No other collector heads for the same soul.
+    /// The soul it's heading for. No other ghost heads for the same soul.
     pub target: Option<Entity>,
 }
 
-impl Default for Collector {
+impl Default for Ghost {
     fn default() -> Self {
         Self {
             carrying: 0,
-            capacity: COLLECTOR_CAPACITY,
+            capacity: GHOST_CAPACITY,
             target: None,
         }
     }
 }
 
-impl Collector {
+impl Ghost {
     fn is_full(&self) -> bool {
         self.carrying >= self.capacity
     }
 }
 
-/// Everything a collector needs, standing at `position`.
-pub fn collector(position: Vec3) -> impl Bundle {
+/// Everything a ghost needs, standing at `position`.
+pub fn ghost(position: Vec3) -> impl Bundle {
     (
-        Name::new("Collector"),
+        Name::new("Ghost"),
         Unit,
-        Collector::default(),
+        Ghost::default(),
         RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
             sprite: None,
-            color: COLLECTOR_COLOR,
-            size: Vec2::new(COLLECTOR_RADIUS * 2.0, COLLECTOR_HEIGHT),
-            shadow_radius: COLLECTOR_RADIUS,
+            color: GHOST_COLOR,
+            size: Vec2::new(GHOST_RADIUS * 2.0, GHOST_HEIGHT),
+            shadow_radius: GHOST_RADIUS,
         },
         Collider {
-            radius: COLLECTOR_RADIUS,
-            height: COLLECTOR_HEIGHT,
+            radius: GHOST_RADIUS,
+            height: GHOST_HEIGHT,
         },
         Side::Neutral,
         Velocity::default(),
     )
 }
 
-pub struct CollectorsPlugin;
+pub struct GhostsPlugin;
 
-impl Plugin for CollectorsPlugin {
+impl Plugin for GhostsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.init_resource::<Souls>()
@@ -105,7 +106,7 @@ impl Plugin for CollectorsPlugin {
             .add_systems(
                 Update,
                 (
-                    (upgrade_collector_capacity, steer_collectors)
+                    (upgrade_ghost_capacity, steer_ghosts)
                         .chain()
                         .in_set(GameSystems::Steer),
                     // After the player character, so that both never take the same soul.
@@ -118,44 +119,40 @@ impl Plugin for CollectorsPlugin {
     }
 }
 
-/// Whether a collector at `position` stands at the castle wall.
+/// Whether a ghost at `position` stands at the castle wall.
 fn at_castle(position: Vec3) -> bool {
-    position.with_y(0.0).length() <= CASTLE_RADIUS + COLLECTOR_RADIUS + UNLOAD_DISTANCE
+    position.with_y(0.0).length() <= CASTLE_RADIUS + GHOST_RADIUS + UNLOAD_DISTANCE
 }
 
-/// How fast collectors move, with the current upgrades.
-pub fn collector_speed(purchases: Option<&Purchases>) -> f32 {
-    COLLECTOR_SPEED
-        * speed_factor(
-            level(purchases, Upgrade::CollectorSpeed),
-            COLLECTOR_SPEED_PER_LEVEL,
-        )
+/// How fast ghosts move, with the current upgrades.
+pub fn ghost_speed(purchases: Option<&Purchases>) -> f32 {
+    GHOST_SPEED * speed_factor(level(purchases, Upgrade::GhostSpeed), GHOST_SPEED_PER_LEVEL)
 }
 
-/// Picks each collector's next soul, and steers it there or back to the castle.
-fn steer_collectors(
-    mut collectors: Query<(&Transform, &mut Velocity, &mut Collector)>,
+/// Picks each ghost's next soul, and steers it there or back to the castle.
+fn steer_ghosts(
+    mut ghosts: Query<(&Transform, &mut Velocity, &mut Ghost)>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
     purchases: Option<Res<Purchases>>,
 ) {
-    let speed = collector_speed(purchases.as_deref());
-    // Souls that were picked up by someone else are gone, so their collectors look again.
-    // Full collectors, such as ones that filled up on souls they walked over, give up their
-    // soul for another collector and head home.
-    for (_, _, mut collector) in &mut collectors {
-        let gone = collector.target.is_some_and(|soul| !souls.contains(soul));
-        if collector.target.is_some() && (gone || collector.is_full()) {
-            collector.target = None;
+    let speed = ghost_speed(purchases.as_deref());
+    // Souls that were picked up by someone else are gone, so their ghosts look again.
+    // Full ghosts, such as ones that filled up on souls they walked over, give up their
+    // soul for another ghost and head home.
+    for (_, _, mut ghost) in &mut ghosts {
+        let gone = ghost.target.is_some_and(|soul| !souls.contains(soul));
+        if ghost.target.is_some() && (gone || ghost.is_full()) {
+            ghost.target = None;
         }
     }
-    let mut claimed: HashSet<Entity> = collectors
+    let mut claimed: HashSet<Entity> = ghosts
         .iter()
-        .filter_map(|(_, _, collector)| collector.target)
+        .filter_map(|(_, _, ghost)| ghost.target)
         .collect();
 
-    for (transform, mut velocity, mut collector) in &mut collectors {
+    for (transform, mut velocity, mut ghost) in &mut ghosts {
         let position = transform.translation.with_y(0.0);
-        if collector.target.is_none() && !collector.is_full() {
+        if ghost.target.is_none() && !ghost.is_full() {
             let nearest = souls
                 .iter()
                 .filter(|(soul, _)| !claimed.contains(soul))
@@ -166,54 +163,51 @@ fn steer_collectors(
                 });
             if let Some((soul, _)) = nearest {
                 claimed.insert(soul);
-                collector.target = Some(soul);
+                ghost.target = Some(soul);
             }
         }
 
-        let destination = match collector.target {
+        let destination = match ghost.target {
             Some(soul) => souls.get(soul).ok().map(|(_, soul)| soul.translation),
             // Full, or nothing left to collect: back to the nearest point of the wall.
             None if !at_castle(position) => {
-                Some(position.normalize_or(Vec3::Z) * (CASTLE_RADIUS + COLLECTOR_RADIUS))
+                Some(position.normalize_or(Vec3::Z) * (CASTLE_RADIUS + GHOST_RADIUS))
             }
             None => None,
         };
         velocity.0 = destination.map_or(Vec3::ZERO, |destination| {
-            direction_around_castle(position, destination, COLLECTOR_RADIUS) * speed
+            direction_around_castle(position, destination, GHOST_RADIUS) * speed
         });
     }
 }
 
-/// Gives every collector the capacity of the current upgrade level: existing collectors when
-/// the level changes, and new collectors when they arrive.
-fn upgrade_collector_capacity(
-    purchases: Option<Res<Purchases>>,
-    mut collectors: Query<Mut<Collector>>,
-) {
+/// Gives every ghost the capacity of the current upgrade level: existing ghosts when
+/// the level changes, and new ghosts when they arrive.
+fn upgrade_ghost_capacity(purchases: Option<Res<Purchases>>, mut ghosts: Query<Mut<Ghost>>) {
     let changed = purchases
         .as_ref()
         .is_some_and(|purchases| purchases.is_changed());
-    let capacity = COLLECTOR_CAPACITY
-        + level(purchases.as_deref(), Upgrade::CollectorCapacity) * COLLECTOR_CAPACITY_PER_LEVEL;
-    for mut collector in &mut collectors {
-        if (changed || collector.is_added()) && collector.capacity != capacity {
-            collector.capacity = capacity;
+    let capacity = GHOST_CAPACITY
+        + level(purchases.as_deref(), Upgrade::GhostCapacity) * GHOST_CAPACITY_PER_LEVEL;
+    for mut ghost in &mut ghosts {
+        if (changed || ghost.is_added()) && ghost.capacity != capacity {
+            ghost.capacity = capacity;
         }
     }
 }
 
-/// Collectors pick up every soul they touch, not only the one they're heading for, until
+/// Ghosts pick up every soul they touch, not only the one they're heading for, until
 /// they're full.
 fn collect_souls(
     mut commands: Commands,
-    mut collectors: Query<(&Transform, &mut Collector)>,
+    mut ghosts: Query<(&Transform, &mut Ghost)>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
 ) {
-    let reach = COLLECTOR_RADIUS + SOUL_RADIUS;
+    let reach = GHOST_RADIUS + SOUL_RADIUS;
     let mut taken = HashSet::new();
-    for (transform, mut collector) in &mut collectors {
+    for (transform, mut ghost) in &mut ghosts {
         for (soul, soul_transform) in &souls {
-            if collector.is_full() {
+            if ghost.is_full() {
                 break;
             }
             let distance = (soul_transform.translation - transform.translation).with_y(0.0);
@@ -221,30 +215,30 @@ fn collect_souls(
                 continue;
             }
             commands.entity(soul).despawn();
-            collector.carrying += 1;
-            if collector.target == Some(soul) {
-                collector.target = None;
+            ghost.carrying += 1;
+            if ghost.target == Some(soul) {
+                ghost.target = None;
             }
         }
     }
 }
 
-/// Collectors at the castle hand over what they carry, unless they're still collecting.
+/// Ghosts at the castle hand over what they carry, unless they're still collecting.
 fn unload_at_castle(
     mut owned: ResMut<Souls>,
-    mut collectors: Query<(&Transform, &mut Collector)>,
+    mut ghosts: Query<(&Transform, &mut Ghost)>,
     mut unloaded: MessageWriter<HaulUnloaded>,
 ) {
-    for (transform, mut collector) in &mut collectors {
-        let collecting = collector.target.is_some() && !collector.is_full();
-        if collector.carrying == 0 || collecting || !at_castle(transform.translation) {
+    for (transform, mut ghost) in &mut ghosts {
+        let collecting = ghost.target.is_some() && !ghost.is_full();
+        if ghost.carrying == 0 || collecting || !at_castle(transform.translation) {
             continue;
         }
-        owned.0 += collector.carrying * SOUL_VALUE;
+        owned.0 += ghost.carrying * SOUL_VALUE;
         unloaded.write(HaulUnloaded {
-            souls: collector.carrying,
+            souls: ghost.carrying,
         });
-        collector.carrying = 0;
+        ghost.carrying = 0;
     }
 }
 
@@ -274,7 +268,7 @@ mod tests {
                 CollisionPlugin,
                 CastlePlugin,
                 SoulsPlugin,
-                CollectorsPlugin,
+                GhostsPlugin,
             ))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 50,
@@ -287,8 +281,8 @@ mod tests {
         app.world().resource::<Souls>().0
     }
 
-    fn carrying(app: &App, collector: Entity) -> u32 {
-        app.world().get::<Collector>(collector).unwrap().carrying
+    fn carrying(app: &App, ghost: Entity) -> u32 {
+        app.world().get::<Ghost>(ghost).unwrap().carrying
     }
 
     fn souls_left(app: &mut App) -> usize {
@@ -298,13 +292,9 @@ mod tests {
             .count()
     }
 
-    fn spawn_collector(app: &mut App) -> Entity {
+    fn spawn_ghost(app: &mut App) -> Entity {
         app.world_mut()
-            .spawn(collector(Vec3::new(
-                0.0,
-                0.0,
-                CASTLE_RADIUS + COLLECTOR_RADIUS,
-            )))
+            .spawn(ghost(Vec3::new(0.0, 0.0, CASTLE_RADIUS + GHOST_RADIUS)))
             .id()
     }
 
@@ -319,24 +309,20 @@ mod tests {
     }
 
     #[test]
-    fn collectors_bring_souls_back_and_they_count_on_arrival() {
+    fn ghosts_bring_souls_back_and_they_count_on_arrival() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         for x in [-2.0, 0.0, 2.0] {
             app.world_mut().spawn(soul(Vec3::new(x, 0.0, 12.0)));
         }
 
         run_until(&mut app, |app| souls_left(app) == 0);
-        assert_eq!(carrying(&app, collector), 3);
-        assert_eq!(
-            owned(&app),
-            0,
-            "nothing counts before the collector is back"
-        );
+        assert_eq!(carrying(&app, ghost), 3);
+        assert_eq!(owned(&app), 0, "nothing counts before the ghost is back");
 
-        run_until(&mut app, |app| carrying(app, collector) == 0);
+        run_until(&mut app, |app| carrying(app, ghost) == 0);
         assert_eq!(owned(&app), 3 * SOUL_VALUE);
-        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        let position = app.world().get::<Transform>(ghost).unwrap().translation;
         assert!(at_castle(position));
     }
 
@@ -351,7 +337,7 @@ mod tests {
     #[test]
     fn unloading_is_reported_once_per_trip() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         for x in [-1.0, 1.0] {
             app.world_mut().spawn(soul(Vec3::new(x, 0.0, 10.0)));
         }
@@ -371,83 +357,72 @@ mod tests {
             app.update();
             assert!(unloads(&app).is_empty());
         }
-        assert_eq!(carrying(&app, collector), 0);
+        assert_eq!(carrying(&app, ghost), 0);
     }
 
     #[test]
-    fn full_collectors_return_without_picking_up_more() {
+    fn full_ghosts_return_without_picking_up_more() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
-        let total = COLLECTOR_CAPACITY + 2;
+        let ghost = spawn_ghost(&mut app);
+        let total = GHOST_CAPACITY + 2;
         for i in 0..total {
             app.world_mut()
                 .spawn(soul(Vec3::new(i as f32 * 0.5, 0.0, 10.0)));
         }
 
-        run_until(&mut app, |app| {
-            carrying(app, collector) == COLLECTOR_CAPACITY
-        });
+        run_until(&mut app, |app| carrying(app, ghost) == GHOST_CAPACITY);
         assert_eq!(souls_left(&mut app), 2);
         run_until(&mut app, |app| owned(app) > 0);
-        assert_eq!(owned(&app), COLLECTOR_CAPACITY * SOUL_VALUE);
+        assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
     }
 
     #[test]
-    fn two_collectors_never_head_for_the_same_soul() {
+    fn two_ghosts_never_head_for_the_same_soul() {
         let mut app = app();
-        let first = spawn_collector(&mut app);
-        let second = spawn_collector(&mut app);
+        let first = spawn_ghost(&mut app);
+        let second = spawn_ghost(&mut app);
         app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 10.0)));
         app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0)));
         app.update();
 
-        let target = |entity| app.world().get::<Collector>(entity).unwrap().target;
+        let target = |entity| app.world().get::<Ghost>(entity).unwrap().target;
         assert!(target(first).is_some());
         assert!(target(second).is_some());
         assert_ne!(target(first), target(second));
     }
 
     #[test]
-    fn collectors_pick_up_souls_they_walk_over() {
+    fn ghosts_pick_up_souls_they_walk_over() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         let far = app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0))).id();
         app.update();
-        assert_eq!(
-            app.world().get::<Collector>(collector).unwrap().target,
-            Some(far)
-        );
+        assert_eq!(app.world().get::<Ghost>(ghost).unwrap().target, Some(far));
 
-        // A soul that drops right in the collector's way.
-        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        // A soul that drops right in the ghost's way.
+        let position = app.world().get::<Transform>(ghost).unwrap().translation;
         let on_the_way = app.world_mut().spawn(soul(position + Vec3::Z * 1.5)).id();
 
         run_until(&mut app, |app| app.world().get_entity(on_the_way).is_err());
-        assert_eq!(carrying(&app, collector), 1);
-        assert_eq!(
-            app.world().get::<Collector>(collector).unwrap().target,
-            Some(far)
-        );
+        assert_eq!(carrying(&app, ghost), 1);
+        assert_eq!(app.world().get::<Ghost>(ghost).unwrap().target, Some(far));
     }
 
-    /// A collector that fills up on a soul it walks over must give up the soul it was
+    /// A ghost that fills up on a soul it walks over must give up the soul it was
     /// heading for and bring its haul home, instead of waiting on that soul forever.
     #[test]
-    fn collectors_filled_on_the_way_go_home() {
+    fn ghosts_filled_on_the_way_go_home() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         let far = app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0))).id();
         app.update();
-        app.world_mut()
-            .get_mut::<Collector>(collector)
-            .unwrap()
-            .carrying = COLLECTOR_CAPACITY - 1;
-        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        app.world_mut().get_mut::<Ghost>(ghost).unwrap().carrying = GHOST_CAPACITY - 1;
+        let position = app.world().get::<Transform>(ghost).unwrap().translation;
         app.world_mut().spawn(soul(position + Vec3::Z * 1.5));
 
         run_until(&mut app, |app| owned(app) > 0);
 
-        assert_eq!(owned(&app), COLLECTOR_CAPACITY * SOUL_VALUE);
+        assert_eq!(owned(&app), GHOST_CAPACITY * SOUL_VALUE);
         assert!(
             app.world().get_entity(far).is_ok(),
             "the far soul is left for later"
@@ -455,37 +430,31 @@ mod tests {
     }
 
     #[test]
-    fn collectors_dont_pick_up_souls_once_full() {
+    fn ghosts_dont_pick_up_souls_once_full() {
         let mut app = app();
         let position = Vec3::new(0.0, 0.0, 12.0);
-        let collector = app.world_mut().spawn(collector(position)).id();
-        app.world_mut()
-            .get_mut::<Collector>(collector)
-            .unwrap()
-            .carrying = COLLECTOR_CAPACITY;
+        let ghost = app.world_mut().spawn(ghost(position)).id();
+        app.world_mut().get_mut::<Ghost>(ghost).unwrap().carrying = GHOST_CAPACITY;
         app.world_mut().spawn(soul(position));
         app.update();
 
         assert_eq!(souls_left(&mut app), 1);
-        assert_eq!(carrying(&app, collector), COLLECTOR_CAPACITY);
+        assert_eq!(carrying(&app, ghost), GHOST_CAPACITY);
     }
 
     #[test]
-    fn idle_collectors_wait_at_the_castle() {
+    fn idle_ghosts_wait_at_the_castle() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         app.update();
 
-        assert_eq!(
-            app.world().get::<Velocity>(collector).unwrap().0,
-            Vec3::ZERO
-        );
+        assert_eq!(app.world().get::<Velocity>(ghost).unwrap().0, Vec3::ZERO);
     }
 
     #[test]
-    fn monsters_pass_through_collectors() {
+    fn monsters_pass_through_ghosts() {
         let mut app = app();
-        app.world_mut().spawn(collector(Vec3::new(0.0, 0.0, 10.0)));
+        app.world_mut().spawn(ghost(Vec3::new(0.0, 0.0, 10.0)));
         app.world_mut()
             .spawn(monster(MonsterKind::GreenSlime, Vec3::new(0.2, 0.0, 10.0)));
         app.update();
@@ -500,16 +469,13 @@ mod tests {
     }
 
     #[test]
-    fn the_castle_blocks_collectors() {
+    fn the_castle_blocks_ghosts() {
         let mut app = app();
-        let collector = app
-            .world_mut()
-            .spawn(collector(Vec3::new(1.0, 0.0, 0.0)))
-            .id();
+        let ghost = app.world_mut().spawn(ghost(Vec3::new(1.0, 0.0, 0.0))).id();
         app.update();
 
-        let position = app.world().get::<Transform>(collector).unwrap().translation;
-        assert!(position.length() >= CASTLE_RADIUS + COLLECTOR_RADIUS - 1e-4);
+        let position = app.world().get::<Transform>(ghost).unwrap().translation;
+        assert!(position.length() >= CASTLE_RADIUS + GHOST_RADIUS - 1e-4);
     }
 
     fn set_level(app: &mut App, upgrade: Upgrade, level: u32) {
@@ -519,39 +485,36 @@ mod tests {
     }
 
     #[test]
-    fn speed_upgrades_make_collectors_faster() {
+    fn speed_upgrades_make_ghosts_faster() {
         let mut app = app();
-        set_level(&mut app, Upgrade::CollectorSpeed, 3);
-        let collector = spawn_collector(&mut app);
+        set_level(&mut app, Upgrade::GhostSpeed, 3);
+        let ghost = spawn_ghost(&mut app);
         app.world_mut().spawn(soul(Vec3::new(0.0, 0.0, 14.0)));
         app.update();
 
-        let speed = app.world().get::<Velocity>(collector).unwrap().0.length();
-        assert!((speed - COLLECTOR_SPEED * 1.3).abs() < 1e-4, "{speed}");
+        let speed = app.world().get::<Velocity>(ghost).unwrap().0.length();
+        assert!((speed - GHOST_SPEED * 1.3).abs() < 1e-4, "{speed}");
     }
 
     #[test]
-    fn capacity_upgrades_let_collectors_carry_more() {
+    fn capacity_upgrades_let_ghosts_carry_more() {
         let mut app = app();
-        let existing = spawn_collector(&mut app);
+        let existing = spawn_ghost(&mut app);
         app.update();
-        set_level(&mut app, Upgrade::CollectorCapacity, 2);
-        let new = spawn_collector(&mut app);
+        set_level(&mut app, Upgrade::GhostCapacity, 2);
+        let new = spawn_ghost(&mut app);
         app.update();
 
-        for collector in [existing, new] {
-            let capacity = app.world().get::<Collector>(collector).unwrap().capacity;
-            assert_eq!(
-                capacity,
-                COLLECTOR_CAPACITY + 2 * COLLECTOR_CAPACITY_PER_LEVEL
-            );
+        for ghost in [existing, new] {
+            let capacity = app.world().get::<Ghost>(ghost).unwrap().capacity;
+            assert_eq!(capacity, GHOST_CAPACITY + 2 * GHOST_CAPACITY_PER_LEVEL);
         }
     }
 
     #[test]
-    fn collectors_ignore_souls_that_are_still_bouncing() {
+    fn ghosts_ignore_souls_that_are_still_bouncing() {
         let mut app = app();
-        let collector = spawn_collector(&mut app);
+        let ghost = spawn_ghost(&mut app);
         app.world_mut().spawn((
             soul(Vec3::new(0.0, 0.0, 10.0)),
             Bouncing {
@@ -560,9 +523,6 @@ mod tests {
         ));
         app.update();
 
-        assert_eq!(
-            app.world().get::<Collector>(collector).unwrap().target,
-            None
-        );
+        assert_eq!(app.world().get::<Ghost>(ghost).unwrap().target, None);
     }
 }

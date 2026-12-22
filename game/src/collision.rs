@@ -1,8 +1,9 @@
 //! Collision detection between upright cylinders (see ADR 0002).
 //!
-//! Every collider is a circle on the XZ plane that reaches from its entity's position up to
-//! a given height. Only entities on the player's and the monsters' [`Side`] collide with each other. Each collision is reported as
-//! a [`Collision`] message, which other systems turn into damage and knockback.
+//! Every collider is a circle on the XZ plane that reaches from its entity's position up to a
+//! given height. Only entities on the player's and the monsters' [`Side`] collide with each
+//! other. Each collision is reported as a [`Collision`] message, which other systems turn
+//! into damage and knockback.
 
 use bevy::prelude::*;
 
@@ -14,7 +15,7 @@ pub enum Side {
     /// The player's units and projectiles.
     Player,
     Monster,
-    /// On neither side, such as collectors: it collides with nothing, but the castle still
+    /// On neither side, such as ghosts: it collides with nothing, but the castle still
     /// keeps it outside.
     Neutral,
 }
@@ -61,8 +62,9 @@ impl Plugin for CollisionPlugin {
 
 /// Reports every pair of a player-side entity and a monster that overlap.
 ///
-/// Recovering entities on either side are skipped. Deciding what a collision does, such as
-/// a knight only hitting one monster at a time, is up to the systems that read the messages.
+/// Recovering entities on either side are skipped. Deciding what a collision does, such as a
+/// death knight only hitting one monster at a time, is up to the systems that read the
+/// messages.
 ///
 /// Every player-side entity is checked against every monster. That's fine for now, and a
 /// spatial grid can replace it once swarms get large (see ADR 0002).
@@ -115,12 +117,12 @@ mod tests {
 
     #[test]
     fn colliders_at_different_heights_dont_collide() {
-        let arrow = Collider {
+        let bone = Collider {
             radius: 0.1,
             height: 0.1,
         };
-        assert!(!arrow.overlaps(Vec3::new(0.0, 2.0, 0.0), &UNIT, Vec3::ZERO));
-        assert!(arrow.overlaps(Vec3::new(0.0, 1.0, 0.0), &UNIT, Vec3::ZERO));
+        assert!(!bone.overlaps(Vec3::new(0.0, 2.0, 0.0), &UNIT, Vec3::ZERO));
+        assert!(bone.overlaps(Vec3::new(0.0, 1.0, 0.0), &UNIT, Vec3::ZERO));
     }
 
     #[derive(Resource, Default)]

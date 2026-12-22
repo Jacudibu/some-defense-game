@@ -48,13 +48,14 @@ impl Recovering {
     }
 }
 
-/// A player-side attack that's used up when it hits, such as an arrow. It hits one monster,
+/// A player-side attack that's used up when it hits, such as a bone. It hits one monster,
 /// pushes it in the direction it flies, and disappears. It needs a [`Damage`] and a
 /// [`KnockbackPower`] like any attacker.
 #[derive(Component, Debug, Default)]
 pub struct Projectile;
 
-/// Something was hit, such as a monster by a knight or an arrow, or the castle by a monster.
+/// Something was hit, such as a monster by a death knight or a bone, or the castle by a
+/// monster.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub struct HitLanded {
     pub position: Vec3,
@@ -230,7 +231,7 @@ mod tests {
         app
     }
 
-    fn spawn_knight(app: &mut App, x: f32) -> Entity {
+    fn spawn_death_knight(app: &mut App, x: f32) -> Entity {
         app.world_mut()
             .spawn((
                 Transform::from_xyz(x, 0.0, 0.0),
@@ -262,7 +263,7 @@ mod tests {
     #[test]
     fn a_collision_damages_the_monster_once_and_pushes_both_apart() {
         let mut app = app();
-        let knight = spawn_knight(&mut app, 0.0);
+        let death_knight = spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 5.0);
 
         for _ in 0..10 {
@@ -270,44 +271,44 @@ mod tests {
         }
 
         assert_eq!(app.world().get::<Health>(monster), Some(&Health(4.0)));
-        assert!(x(&app, knight) < 0.0, "knight is pushed back");
+        assert!(x(&app, death_knight) < 0.0, "death knight is pushed back");
         assert!(x(&app, monster) > 0.5, "monster is pushed back");
-        // The knight's push is stronger, so the monster travels further.
-        assert!(x(&app, monster) - 0.5 > -x(&app, knight));
+        // The death knight's push is stronger, so the monster travels further.
+        assert!(x(&app, monster) - 0.5 > -x(&app, death_knight));
     }
 
     #[test]
-    fn hits_make_the_monster_flash_and_the_knight_recover() {
+    fn hits_make_the_monster_flash_and_the_death_knight_recover() {
         let mut app = app();
-        let knight = spawn_knight(&mut app, 0.0);
+        let death_knight = spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 5.0);
 
         app.update();
 
         assert!(app.world().get::<HitFlash>(monster).is_some());
-        assert!(app.world().get::<Recovering>(knight).is_some());
+        assert!(app.world().get::<Recovering>(death_knight).is_some());
     }
 
     #[test]
     fn recovery_ends_after_the_recovery_time() {
         let mut app = app();
-        let knight = spawn_knight(&mut app, 0.0);
+        let death_knight = spawn_death_knight(&mut app, 0.0);
         spawn_monster(&mut app, 0.5, 5.0);
 
         app.update();
-        assert!(app.world().get::<Recovering>(knight).is_some());
+        assert!(app.world().get::<Recovering>(death_knight).is_some());
 
         let frames = RECOVERY.as_millis() / 20 + 2;
         for _ in 0..frames {
             app.update();
         }
-        assert!(app.world().get::<Recovering>(knight).is_none());
+        assert!(app.world().get::<Recovering>(death_knight).is_none());
     }
 
     #[test]
     fn every_hit_is_reported_for_sound() {
         let mut app = app();
-        spawn_knight(&mut app, 0.0);
+        spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 5.0);
 
         app.update();
@@ -326,7 +327,7 @@ mod tests {
     #[test]
     fn a_killed_monster_reports_the_souls_of_its_kind() {
         let mut app = app();
-        spawn_knight(&mut app, 0.0);
+        spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 1.0);
         app.world_mut()
             .entity_mut(monster)
@@ -342,7 +343,7 @@ mod tests {
     #[test]
     fn monsters_die_at_zero_health() {
         let mut app = app();
-        spawn_knight(&mut app, 0.0);
+        spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 1.0);
 
         app.update();
@@ -359,9 +360,9 @@ mod tests {
     }
 
     #[test]
-    fn a_knight_touching_two_monsters_hits_only_one() {
+    fn a_death_knight_touching_two_monsters_hits_only_one() {
         let mut app = app();
-        spawn_knight(&mut app, 0.0);
+        spawn_death_knight(&mut app, 0.0);
         let first = spawn_monster(&mut app, 0.5, 5.0);
         let second = spawn_monster(&mut app, -0.5, 5.0);
 
@@ -375,10 +376,10 @@ mod tests {
     }
 
     #[test]
-    fn a_monster_hit_by_two_knights_at_once_dies_only_once() {
+    fn a_monster_hit_by_two_death_knights_at_once_dies_only_once() {
         let mut app = app();
-        spawn_knight(&mut app, 0.0);
-        spawn_knight(&mut app, 1.0);
+        spawn_death_knight(&mut app, 0.0);
+        spawn_death_knight(&mut app, 1.0);
         spawn_monster(&mut app, 0.5, 1.0);
 
         app.update();

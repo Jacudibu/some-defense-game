@@ -4,15 +4,14 @@
 
 use bevy::{prelude::*, state::app::StatesPlugin};
 
-pub mod archers;
 pub mod billboard;
 pub mod castle;
-pub mod collectors;
 pub mod collision;
 pub mod combat;
+pub mod death_knights;
 pub mod game_over;
+pub mod ghosts;
 pub mod health_bars;
-pub mod knights;
 pub mod monster_kinds;
 pub mod monsters;
 pub mod movement;
@@ -20,6 +19,7 @@ pub mod player;
 pub mod random;
 pub mod scene;
 pub mod shop;
+pub mod skeleton_archers;
 pub mod souls;
 pub mod sounds;
 pub mod unit_info;
@@ -49,9 +49,9 @@ impl Plugin for GamePlugin {
             monsters::MonstersPlugin,
             waves::WavesPlugin,
             player::PlayerPlugin,
-            knights::KnightsPlugin,
-            archers::ArchersPlugin,
-            collectors::CollectorsPlugin,
+            death_knights::DeathKnightsPlugin,
+            skeleton_archers::SkeletonArchersPlugin,
+            ghosts::GhostsPlugin,
             souls::SoulsPlugin,
             shop::ShopPlugin,
             sounds::SoundsPlugin,
@@ -87,7 +87,7 @@ pub enum GameState {
     GameOver,
 }
 
-/// Marks a unit: the player character, a defender or a monster. Souls and arrows aren't
+/// Marks a unit: the player character, a defender or a monster. Souls and bones aren't
 /// units. Units get a random size and a name when they appear.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct Unit;

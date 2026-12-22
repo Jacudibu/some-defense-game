@@ -7,9 +7,9 @@
 //! The castle can be upgraded: more HP, and thorns that hurt monsters running into it. A
 //! repair, bought in the shop, heals it.
 //!
-//! Friendly ground units, such as knights and the player character, can't walk through the
-//! castle either. They're stopped at its wall and slide along it. Units that steer themselves
-//! use [`direction_around_castle`] to walk around it instead of into it.
+//! Friendly ground units, such as death knights and the player character, can't walk through
+//! the castle either. They're stopped at its wall and slide along it. Units that steer
+//! themselves use [`direction_around_castle`] to walk around it instead of into it.
 
 use std::time::Duration;
 
@@ -463,7 +463,7 @@ mod tests {
     use crate::{
         collision::CollisionPlugin,
         combat::CombatPlugin,
-        knights::knight,
+        death_knights::death_knight,
         monsters::{MonstersPlugin, monster},
         movement::{Knockback, MovementPlugin},
         player::{PLAYER_RADIUS, Player, PlayerPlugin},
@@ -881,20 +881,20 @@ mod tests {
     }
 
     #[test]
-    fn a_knight_knocked_back_into_the_castle_ends_up_outside() {
+    fn a_death_knight_knocked_back_into_the_castle_ends_up_outside() {
         let mut app = app();
-        let knight = app
+        let death_knight = app
             .world_mut()
-            .spawn(knight(Vec3::new(CASTLE_RADIUS + 1.0, 0.0, 0.0)))
+            .spawn(death_knight(Vec3::new(CASTLE_RADIUS + 1.0, 0.0, 0.0)))
             .id();
         app.world_mut()
-            .get_mut::<Knockback>(knight)
+            .get_mut::<Knockback>(death_knight)
             .unwrap()
             .push(Vec3::NEG_X, 6.0);
 
         for _ in 0..50 {
             app.update();
-            assert!(ground_distance(&app, knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
+            assert!(ground_distance(&app, death_knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
         }
     }
 }

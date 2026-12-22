@@ -16,7 +16,8 @@ const VIEW_MIN_HEIGHT: f32 = 30.0;
 /// How steeply the camera looks down at the ground, in degrees. 90 would be straight down.
 const CAMERA_PITCH_DEGREES: f32 = 50.0;
 /// Distance of the camera from the castle. With an orthographic camera, this doesn't change
-/// the size of anything on screen. It only has to keep the whole scene between the clipping planes.
+/// the size of anything on screen. It only has to keep the whole scene between the clipping
+/// planes.
 const CAMERA_DISTANCE: f32 = 60.0;
 
 /// Marks the ground plane.

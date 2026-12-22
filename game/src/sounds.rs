@@ -1,12 +1,13 @@
-//! Sound effects: a hit sound for every hit, and a soul sound for every soul the player
-//! picks up and for every haul a collector brings to the castle. Each sound plays at a slightly random pitch, so repeated sounds don't feel mechanical.
+//! Sound effects: a hit sound for every hit, and a soul sound for every soul the player picks
+//! up and for every haul a ghost brings to the castle. Each sound plays at a slightly random
+//! pitch, so repeated sounds don't feel mechanical.
 
 use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameSystems, collectors::HaulUnloaded, combat::HitLanded, configure_game_systems,
-    random::GameRng, souls::SoulCollected,
+    GameSystems, combat::HitLanded, configure_game_systems, ghosts::HaulUnloaded, random::GameRng,
+    souls::SoulCollected,
 };
 
 /// Sounds play at a random speed between 1 minus and 1 plus this. Playing faster also
@@ -72,7 +73,7 @@ fn play_sounds(
         .read()
         .map(|_| &sounds.hit)
         .chain(souls.read().map(|_| &sounds.soul))
-        // For now, collectors unloading use the soul sound too, once per trip.
+        // For now, ghosts unloading use the soul sound too, once per trip.
         .chain(hauls.read().map(|_| &sounds.soul));
     for sound in to_play {
         let speed = rng.random_range(1.0 - PITCH_VARIATION..=1.0 + PITCH_VARIATION);
@@ -143,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn collectors_unloading_play_the_soul_sound_once() {
+    fn ghosts_unloading_play_the_soul_sound_once() {
         let mut app = app();
         app.world_mut().write_message(HaulUnloaded { souls: 5 });
         app.update();

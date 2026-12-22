@@ -1,6 +1,6 @@
 //! Every [`Unit`] gets a slightly random size when it appears, so crowds look less like
 //! copies of one another. The size applies to the whole unit: its billboard, its shadow and
-//! its collider, if it has one. Souls and arrows aren't units, so they keep their size.
+//! its collider, if it has one. Souls and bones aren't units, so they keep their size.
 
 use bevy::prelude::*;
 use rand::RngExt;
@@ -49,8 +49,8 @@ mod tests {
     use super::*;
     use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
-        archers::{ARROW_DAMAGE, ARROW_RADIUS, arrow},
         monsters::monster,
+        skeleton_archers::{BONE_DAMAGE, BONE_RADIUS, bone},
         souls::soul,
     };
 
@@ -102,12 +102,19 @@ mod tests {
     }
 
     #[test]
-    fn archers_get_random_sizes_too() {
+    fn skeleton_archers_get_random_sizes_too() {
         let mut app = app();
         let sizes: Vec<f32> = (0..20)
             .map(|_| {
-                let archer = app.world_mut().spawn(crate::archers::archer(0.0, 1.0)).id();
-                app.world().get::<UnitAppearance>(archer).unwrap().size.y
+                let skeleton_archer = app
+                    .world_mut()
+                    .spawn(crate::skeleton_archers::skeleton_archer(0.0, 1.0))
+                    .id();
+                app.world()
+                    .get::<UnitAppearance>(skeleton_archer)
+                    .unwrap()
+                    .size
+                    .y
             })
             .collect();
 
@@ -117,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn souls_and_arrows_keep_their_size() {
+    fn souls_and_bones_keep_their_size() {
         let mut app = app();
         let soul = app.world_mut().spawn(soul(Vec3::ZERO)).id();
         let expected = crate::souls::SOUL_RADIUS * 2.0;
@@ -126,13 +133,13 @@ mod tests {
             Vec2::splat(expected)
         );
 
-        let arrow = app
+        let bone = app
             .world_mut()
-            .spawn(arrow(Vec3::Y, Vec3::X, ARROW_DAMAGE))
+            .spawn(bone(Vec3::Y, Vec3::X, BONE_DAMAGE))
             .id();
         assert_eq!(
-            app.world().get::<Collider>(arrow).unwrap().radius,
-            ARROW_RADIUS
+            app.world().get::<Collider>(bone).unwrap().radius,
+            BONE_RADIUS
         );
     }
 }

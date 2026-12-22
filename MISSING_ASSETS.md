@@ -11,15 +11,15 @@ Each item names the file it should go in and what the game uses in the meantime.
 
 ## Sprites
 
-- [ ] Player character: `sprites/player.png`, a purple quad for now
-- [ ] Knight: `sprites/knight.png`, a blue quad for now
-- [ ] Archer: `sprites/archer.png`, a teal quad for now
-- [ ] Collector: `sprites/collector.png`, a pale blue quad for now
-- [ ] Arrow: `sprites/arrow.png`, a thin pale quad for now. It's drawn pointing up, with its tip at the bottom edge.
+- [ ] Dark lord: `sprites/dark_lord.png`, a purple quad for now
+- [ ] Death knight: `sprites/death_knight.png`, a blue quad for now
+- [ ] Skeleton archer: `sprites/skeleton_archer.png`, a teal quad for now
+- [ ] Ghost: `sprites/ghost.png`, a see-through pale blue quad for now. The game makes it see-through, so the sprite itself can be solid.
+- [ ] Thrown bone: `sprites/bone.png`, a thin pale quad for now. It's drawn upright and spins around its center.
 - [ ] Soul: `sprites/soul.png`, the old coin sprite (`coin.png`) with a ghostly tint for now. It's drawn 30 pixels wide in a 64 pixel sprite.
 
 ## Sounds
 
 - [ ] Collecting a soul: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now
 - [ ] Castle hit: `sounds/castle_hit.ogg`, the hit sound for now
-- [ ] Collector unloading at the castle: `sounds/unload.ogg`, the same sound as collecting a soul for now
+- [ ] Ghost unloading at the castle: `sounds/unload.ogg`, the same sound as collecting a soul for now

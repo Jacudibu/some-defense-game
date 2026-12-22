@@ -13,7 +13,8 @@
 //! back to their color.
 //!
 //! Adding [`HitFlash`] to a unit makes its billboard flash white for a moment, and
-//! [`Lean`] tilts its billboard toward a direction, such as an arrow stuck in the ground.
+//! [`Pose`] makes something other than a standing unit out of it, such as a spinning bone.
+//! Units with a see-through color are blended with what's behind them.
 
 use std::collections::HashMap;
 
@@ -43,10 +44,15 @@ pub struct UnitAppearance {
     pub shadow_radius: f32,
 }
 
-/// Tilts a unit's billboard so that its top points along this direction in the world, as
-/// seen on screen. The billboard still faces the camera and turns around its bottom edge.
+/// How a billboard is held, for things that don't stand on their feet. Both poses are
+/// centered on the entity's position and turned counterclockwise by an angle in radians.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct Lean(pub Vec3);
+pub enum Pose {
+    /// Facing the camera, turned on screen.
+    Spinning(f32),
+    /// Flat on the ground, turned around the vertical axis.
+    Lying(f32),
+}
 
 /// The camera-facing quad of a unit. It's a child of the unit entity.
 #[derive(Component)]
@@ -71,6 +77,8 @@ const HIT_FLASH_DURATION: std::time::Duration = std::time::Duration::from_millis
 
 /// Height of shadows above the ground, so that they don't flicker against it.
 const SHADOW_HEIGHT: f32 = 0.02;
+/// Height of things lying flat on the ground, just above the shadows.
+const LYING_HEIGHT: f32 = 0.04;
 const SHADOW_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
 /// Sprites are tinted with this while they flash. Values far above 1 make even dark pixels
 /// show up as almost white.
@@ -187,11 +195,21 @@ fn load_sprite(
     Some(sprite)
 }
 
-fn sprite_material(sprite: Handle<Image>, tint: Color) -> StandardMaterial {
+/// The material of a billboard showing `sprite` tinted with `color`, or just the color.
+fn billboard_material(sprite: Option<Handle<Image>>, color: Color) -> StandardMaterial {
+    let see_through = color.alpha() < 1.0;
     StandardMaterial {
-        base_color: tint,
-        base_color_texture: Some(sprite),
-        alpha_mode: AlphaMode::Mask(0.5),
+        base_color: color,
+        base_color_texture: sprite,
+        // Mask rather than Blend where possible, so that transparent sprite pixels don't
+        // cause sorting problems.
+        alpha_mode: if see_through {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Mask(0.5)
+        },
+        // Shadows are see-through too. This draws the unit after the shadow at its feet.
+        depth_bias: if see_through { 0.5 } else { 0.0 },
         unlit: true,
         ..default()
     }
@@ -216,19 +234,14 @@ fn spawn_visuals(
                 });
                 let material = match sprite {
                     Some((path, sprite)) => {
-                        let flash = materials
-                            .add(sprite_material(sprite.clone(), SPRITE_FLASH_TINT.into()));
+                        let flash = materials.add(billboard_material(
+                            Some(sprite.clone()),
+                            SPRITE_FLASH_TINT.into(),
+                        ));
                         assets.sprite_flash_materials.insert(path, flash);
-                        materials.add(sprite_material(sprite, appearance.color))
+                        materials.add(billboard_material(Some(sprite), appearance.color))
                     }
-                    None => materials.add(StandardMaterial {
-                        base_color: appearance.color,
-                        // Mask rather than Blend, so that transparent sprite pixels don't
-                        // cause sorting problems.
-                        alpha_mode: AlphaMode::Mask(0.5),
-                        unlit: true,
-                        ..default()
-                    }),
+                    None => materials.add(billboard_material(None, appearance.color)),
                 };
                 assets
                     .unit_materials
@@ -257,7 +270,7 @@ fn spawn_visuals(
     }
 }
 
-/// Stands every billboard upright, facing the camera.
+/// Stands every billboard upright, facing the camera, unless it has another [`Pose`].
 ///
 /// A quad parallel to the screen would lean back with the camera, and the top of a unit
 /// standing in front of the castle would sink into the wall. An upright quad doesn't, and
@@ -265,28 +278,42 @@ fn spawn_visuals(
 /// on screen with an orthographic camera.
 fn face_camera(
     camera: Query<&Transform, (With<MainCamera>, Without<Billboard>)>,
-    units: Query<(&UnitAppearance, Option<&Lean>)>,
+    units: Query<(&UnitAppearance, Option<&Pose>)>,
     mut billboards: Query<(&mut Transform, &ChildOf), With<Billboard>>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
     for (mut transform, child_of) in &mut billboards {
-        let Ok((appearance, lean)) = units.get(child_of.parent()) else {
+        let Ok((appearance, pose)) = units.get(child_of.parent()) else {
             continue;
         };
-        let (rotation, scale) =
-            upright_billboard(camera.rotation, appearance.size, lean.map(|lean| lean.0));
-        transform.rotation = rotation;
-        transform.scale = scale;
+        let size = appearance.size;
+        *transform = match pose {
+            None => upright_billboard(camera.rotation, size, 0.0),
+            Some(Pose::Spinning(angle)) => {
+                centered(upright_billboard(camera.rotation, size, *angle), 0.0)
+            }
+            Some(Pose::Lying(angle)) => {
+                let flat = Quat::from_rotation_y(*angle)
+                    * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+                let quad = Transform::from_rotation(flat).with_scale(size.extend(1.0));
+                centered(quad, LYING_HEIGHT)
+            }
+        };
     }
 }
 
-/// The rotation and scale of an upright billboard of `size` that looks, from a camera with
-/// rotation `camera`, like a quad parallel to the screen. With a `lean`, its top points
-/// along that direction in the world, as seen on screen.
-fn upright_billboard(camera: Quat, size: Vec2, lean: Option<Vec3>) -> (Quat, Vec3) {
-    let right = camera * Vec3::X;
+/// Moves a quad, whose origin is at the middle of its bottom edge, so that its center is
+/// `height` above the unit's position.
+fn centered(quad: Transform, height: f32) -> Transform {
+    let center = quad.transform_point(Vec3::Y * 0.5);
+    quad.with_translation(Vec3::Y * height - center)
+}
+
+/// An upright billboard of `size` that looks, from a camera with rotation `camera`, like a
+/// quad parallel to the screen, turned counterclockwise by `angle` on screen.
+fn upright_billboard(camera: Quat, size: Vec2, angle: f32) -> Transform {
     let up = camera * Vec3::Y;
     let toward_camera = (camera * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
     let facing = Quat::from_rotation_arc(Vec3::Z, toward_camera);
@@ -294,16 +321,16 @@ fn upright_billboard(camera: Quat, size: Vec2, lean: Option<Vec3>) -> (Quat, Vec
     let foreshortening = up.y.max(0.05);
 
     // Where the billboard's top points on screen, and where that is on the upright quad.
-    let on_screen = lean
-        .map(|lean| Vec2::new(lean.dot(right), lean.dot(up)))
-        .filter(|on_screen| on_screen.length_squared() > 1e-8)
-        .map_or(Vec2::Y, Vec2::normalize);
+    let on_screen = Vec2::from_angle(angle).rotate(Vec2::Y);
     let upright = Vec2::new(on_screen.x, on_screen.y / foreshortening);
-    // Turning by `angle` around the quad's Z axis takes its top, (0, 1), to
-    // (-sin angle, cos angle).
-    let angle = (-upright.x).atan2(upright.y);
-    let rotation = facing * Quat::from_rotation_z(angle);
-    (rotation, Vec3::new(size.x, size.y * upright.length(), 1.0))
+    // Turning by `turn` around the quad's Z axis takes its top, (0, 1), to
+    // (-sin turn, cos turn).
+    let turn = (-upright.x).atan2(upright.y);
+    Transform::from_rotation(facing * Quat::from_rotation_z(turn)).with_scale(Vec3::new(
+        size.x,
+        size.y * upright.length(),
+        1.0,
+    ))
 }
 
 /// Shows the flash material on flashing units, and their own color again once the flash ends.
@@ -555,7 +582,7 @@ mod tests {
         assert!((position - Vec3::new(2.0, SHADOW_HEIGHT, 3.0)).length() < 1e-5);
     }
 
-    fn billboard_material(app: &App, unit: Entity) -> Handle<StandardMaterial> {
+    fn material_handle(app: &App, unit: Entity) -> Handle<StandardMaterial> {
         let children = app.world().get::<Children>(unit).unwrap();
         children
             .iter()
@@ -573,7 +600,7 @@ mod tests {
             .spawn((Transform::default(), appearance(Color::srgb(1.0, 0.0, 0.0))))
             .id();
         app.update();
-        let own_material = billboard_material(&app, unit);
+        let own_material = material_handle(&app, unit);
 
         app.world_mut().entity_mut(unit).insert(HitFlash::default());
         app.update();
@@ -582,13 +609,13 @@ mod tests {
             .resource::<BillboardAssets>()
             .flash_material
             .clone();
-        assert_eq!(billboard_material(&app, unit), flash_material);
+        assert_eq!(material_handle(&app, unit), flash_material);
 
         let frames = HIT_FLASH_DURATION.as_millis() / 20 + 2;
         for _ in 0..frames {
             app.update();
         }
-        assert_eq!(billboard_material(&app, unit), own_material);
+        assert_eq!(material_handle(&app, unit), own_material);
         assert!(app.world().get::<HitFlash>(unit).is_none());
     }
 
@@ -633,7 +660,7 @@ mod tests {
     }
 
     fn material(app: &App, unit: Entity) -> &StandardMaterial {
-        let handle = billboard_material(app, unit);
+        let handle = material_handle(app, unit);
         app.world()
             .resource::<Assets<StandardMaterial>>()
             .get(&handle)
@@ -713,32 +740,66 @@ mod tests {
         assert_eq!(flashing.base_color, Color::from(SPRITE_FLASH_TINT));
     }
 
-    #[test]
-    fn leaning_billboards_point_their_top_along_the_direction_on_screen() {
-        let mut app = app();
+    fn posed_billboard(app: &mut App, pose: Pose) -> Entity {
         let unit = app
             .world_mut()
             .spawn((
-                Transform::default(),
+                Transform::from_xyz(3.0, 2.0, 1.0),
                 appearance(Color::WHITE),
-                Lean(Vec3::NEG_X),
+                pose,
             ))
             .id();
         app.update();
         app.update();
+        billboard(app, unit)
+    }
 
-        let billboard = billboard(&app, unit);
-        let bottom = quad_point(&app, billboard, Vec2::ZERO);
-        let top = quad_point(&app, billboard, Vec2::Y);
-        // The camera looks north, so leaning west points the top to the left of the screen.
-        let camera = camera_rotation(&mut app);
-        let on_screen = Vec2::new(
-            (top - bottom).dot(camera * Vec3::X),
-            (top - bottom).dot(camera * Vec3::Y),
+    #[test]
+    fn spinning_billboards_turn_on_screen_around_their_center() {
+        let mut app = app();
+        // A quarter turn counterclockwise points the top to the left of the screen.
+        let quad = posed_billboard(&mut app, Pose::Spinning(std::f32::consts::FRAC_PI_2));
+
+        let center = quad_point(&app, quad, Vec2::new(0.0, 0.5));
+        assert!(
+            center.abs_diff_eq(Vec3::new(3.0, 2.0, 1.0), 1e-4),
+            "{center}"
         );
+        let up = quad_point(&app, quad, Vec2::Y) - quad_point(&app, quad, Vec2::ZERO);
+        let camera = camera_rotation(&mut app);
+        let on_screen = Vec2::new(up.dot(camera * Vec3::X), up.dot(camera * Vec3::Y));
         assert!(
             on_screen.normalize().abs_diff_eq(Vec2::NEG_X, 1e-4),
             "{on_screen}"
         );
+    }
+
+    #[test]
+    fn lying_billboards_are_flat_and_face_up() {
+        let mut app = app();
+        let quad = posed_billboard(&mut app, Pose::Lying(0.7));
+
+        for corner in [Vec2::new(-0.5, 0.0), Vec2::new(0.5, 1.0)] {
+            let point = quad_point(&app, quad, corner);
+            assert!((point.y - 2.0 - LYING_HEIGHT).abs() < 1e-4, "{point}");
+        }
+        let facing = app.world().get::<Transform>(quad).unwrap().rotation * Vec3::Z;
+        assert!(facing.abs_diff_eq(Vec3::Y, 1e-5), "{facing}");
+    }
+
+    #[test]
+    fn see_through_units_are_blended() {
+        let mut app = app();
+        let mut spawn = |color| {
+            let unit = app
+                .world_mut()
+                .spawn((Transform::default(), appearance(color)))
+                .id();
+            app.update();
+            material(&app, unit).alpha_mode
+        };
+
+        assert_eq!(spawn(Color::srgba(1.0, 1.0, 1.0, 0.5)), AlphaMode::Blend);
+        assert_eq!(spawn(Color::WHITE), AlphaMode::Mask(0.5));
     }
 }

@@ -16,12 +16,12 @@ use rand::RngExt;
 
 use crate::{
     GameState, GameSystems,
-    archers::random_archer,
     castle::CastleHealth,
-    collectors::collector,
     configure_game_systems,
-    knights::{GATE_COUNT, gate_position, knight},
+    death_knights::{GATE_COUNT, death_knight, gate_position},
+    ghosts::ghost,
     random::GameRng,
+    skeleton_archers::random_skeleton_archer,
     souls::Souls,
     upgrades::{Upgrade, UpgradeOwner},
 };
@@ -30,6 +30,9 @@ use crate::{
 /// times n to this power. 1 would be linear. This is a placeholder until we tune it in play.
 pub const PRICE_GROWTH: f32 = 1.3;
 
+/// Small enough that all columns fit side by side in the default window, even with
+/// three-digit prices.
+const BUTTON_FONT_SIZE: f32 = 14.0;
 const BUTTON_COLOR: Color = Color::srgb(0.20, 0.20, 0.25);
 const DISABLED_BUTTON_COLOR: Color = Color::srgb(0.12, 0.12, 0.12);
 const TEXT_COLOR: Color = Color::srgb(0.92, 0.92, 0.92);
@@ -38,45 +41,49 @@ const DISABLED_TEXT_COLOR: Color = Color::srgb(0.45, 0.45, 0.45);
 /// A kind of defender the player can buy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UnitKind {
-    Knight,
-    Archer,
-    Collector,
+    DeathKnight,
+    SkeletonArcher,
+    Ghost,
 }
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 3] = [UnitKind::Knight, UnitKind::Archer, UnitKind::Collector];
+    pub const ALL: [UnitKind; 3] = [
+        UnitKind::DeathKnight,
+        UnitKind::SkeletonArcher,
+        UnitKind::Ghost,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
-            UnitKind::Knight => "Knight",
-            UnitKind::Archer => "Archer",
-            UnitKind::Collector => "Collector",
+            UnitKind::DeathKnight => "Death knight",
+            UnitKind::SkeletonArcher => "Skeleton archer",
+            UnitKind::Ghost => "Ghost",
         }
     }
 
     /// The price of the first unit of this kind.
     pub fn base_price(self) -> u32 {
         match self {
-            UnitKind::Knight => 3,
-            UnitKind::Archer => 5,
-            UnitKind::Collector => 6,
+            UnitKind::DeathKnight => 3,
+            UnitKind::SkeletonArcher => 5,
+            UnitKind::Ghost => 6,
         }
     }
 
     /// The key that buys this kind. The number keys sit right above WASD.
     pub fn key(self) -> KeyCode {
         match self {
-            UnitKind::Knight => KeyCode::Digit1,
-            UnitKind::Archer => KeyCode::Digit2,
-            UnitKind::Collector => KeyCode::Digit3,
+            UnitKind::DeathKnight => KeyCode::Digit1,
+            UnitKind::SkeletonArcher => KeyCode::Digit2,
+            UnitKind::Ghost => KeyCode::Digit3,
         }
     }
 
     fn key_label(self) -> &'static str {
         match self {
-            UnitKind::Knight => "1",
-            UnitKind::Archer => "2",
-            UnitKind::Collector => "3",
+            UnitKind::DeathKnight => "1",
+            UnitKind::SkeletonArcher => "2",
+            UnitKind::Ghost => "3",
         }
     }
 }
@@ -227,16 +234,16 @@ fn buy(
             continue;
         };
         match kind {
-            UnitKind::Knight => {
+            UnitKind::DeathKnight => {
                 let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(knight(gate_position(gate)));
+                commands.spawn(death_knight(gate_position(gate)));
             }
-            UnitKind::Archer => {
-                commands.spawn(random_archer(&mut rng));
+            UnitKind::SkeletonArcher => {
+                commands.spawn(random_skeleton_archer(&mut rng));
             }
-            UnitKind::Collector => {
+            UnitKind::Ghost => {
                 let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(collector(gate_position(gate)));
+                commands.spawn(ghost(gate_position(gate)));
             }
         }
     }
@@ -252,7 +259,7 @@ fn spawn_shop(mut commands: Commands) {
                 width: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::End,
-                column_gap: Val::Px(12.0),
+                column_gap: Val::Px(8.0),
                 ..default()
             },
         ))
@@ -287,14 +294,18 @@ fn spawn_shop(mut commands: Commands) {
                                 Button,
                                 ShopButton(item),
                                 Node {
-                                    padding: UiRect::axes(Val::Px(16.0), Val::Px(10.0)),
+                                    padding: UiRect::axes(Val::Px(10.0), Val::Px(10.0)),
                                     border_radius: BorderRadius::all(Val::Px(6.0)),
                                     justify_content: JustifyContent::Center,
                                     ..default()
                                 },
                                 BackgroundColor(BUTTON_COLOR),
                             ))
-                            .with_child((Text::new(""), TextColor(TEXT_COLOR)));
+                            .with_child((
+                                Text::new(""),
+                                TextFont::from_font_size(BUTTON_FONT_SIZE),
+                                TextColor(TEXT_COLOR),
+                            ));
                     }
                 });
             }
@@ -379,8 +390,8 @@ fn update_shop_buttons(
 mod tests {
     use super::*;
     use crate::{
-        archers::Archer, game_over::GameOverPlugin, knights::Knight, souls::SoulsPlugin,
-        waves::WavesPlugin,
+        death_knights::DeathKnight, game_over::GameOverPlugin, skeleton_archers::SkeletonArcher,
+        souls::SoulsPlugin, waves::WavesPlugin,
     };
 
     fn app() -> App {
@@ -454,28 +465,30 @@ mod tests {
 
         let spent: u32 = UnitKind::ALL.iter().map(|kind| kind.base_price()).sum();
         assert_eq!(souls(&app), 100 - spent);
-        assert_eq!(count::<With<Knight>>(&mut app), 1);
-        assert_eq!(count::<With<Archer>>(&mut app), 1);
-        assert_eq!(count::<With<crate::collectors::Collector>>(&mut app), 1);
+        assert_eq!(count::<With<DeathKnight>>(&mut app), 1);
+        assert_eq!(count::<With<SkeletonArcher>>(&mut app), 1);
+        assert_eq!(count::<With<crate::ghosts::Ghost>>(&mut app), 1);
         let purchases = app.world().resource::<Purchases>();
         assert_eq!(
-            purchases.price(UnitKind::Knight),
-            price(UnitKind::Knight, 1)
+            purchases.price(UnitKind::DeathKnight),
+            price(UnitKind::DeathKnight, 1)
         );
-        assert!(purchases.price(UnitKind::Knight) > UnitKind::Knight.base_price());
+        assert!(purchases.price(UnitKind::DeathKnight) > UnitKind::DeathKnight.base_price());
     }
 
     #[test]
     fn a_purchase_without_enough_souls_does_nothing() {
         let mut app = app();
-        set_souls(&mut app, UnitKind::Knight.base_price() - 1);
+        set_souls(&mut app, UnitKind::DeathKnight.base_price() - 1);
 
-        request(&mut app, UnitKind::Knight);
+        request(&mut app, UnitKind::DeathKnight);
 
-        assert_eq!(souls(&app), UnitKind::Knight.base_price() - 1);
-        assert_eq!(count::<With<Knight>>(&mut app), 0);
+        assert_eq!(souls(&app), UnitKind::DeathKnight.base_price() - 1);
+        assert_eq!(count::<With<DeathKnight>>(&mut app), 0);
         assert_eq!(
-            app.world().resource::<Purchases>().bought(UnitKind::Knight),
+            app.world()
+                .resource::<Purchases>()
+                .bought(UnitKind::DeathKnight),
             0
         );
     }
@@ -490,7 +503,7 @@ mod tests {
             .press(KeyCode::Digit1);
         app.update();
 
-        assert_eq!(count::<With<Knight>>(&mut app), 1);
+        assert_eq!(count::<With<DeathKnight>>(&mut app), 1);
     }
 
     #[test]
@@ -499,22 +512,22 @@ mod tests {
 
         set_souls(&mut app, 0);
         app.update();
-        let (text, disabled) = button_text(&mut app, UnitKind::Knight);
-        assert_eq!(text, "[1] Knight: 3 souls");
+        let (text, disabled) = button_text(&mut app, UnitKind::DeathKnight);
+        assert_eq!(text, "[1] Death knight: 3 souls");
         assert!(disabled);
 
-        set_souls(&mut app, UnitKind::Knight.base_price());
+        set_souls(&mut app, UnitKind::DeathKnight.base_price());
         app.update();
-        let (_, disabled) = button_text(&mut app, UnitKind::Knight);
+        let (_, disabled) = button_text(&mut app, UnitKind::DeathKnight);
         assert!(!disabled);
-        let (_, archer_disabled) = button_text(&mut app, UnitKind::Archer);
-        assert!(archer_disabled, "the archer costs more");
+        let (_, skeleton_archer_disabled) = button_text(&mut app, UnitKind::SkeletonArcher);
+        assert!(skeleton_archer_disabled, "the skeleton archer costs more");
     }
 
     #[test]
     fn buying_an_upgrade_raises_its_level_and_price() {
         let mut app = app();
-        let upgrade = Upgrade::KnightDamage;
+        let upgrade = Upgrade::DeathKnightDamage;
         set_souls(&mut app, 100);
 
         request(&mut app, upgrade);
@@ -523,13 +536,17 @@ mod tests {
         let purchases = app.world().resource::<Purchases>();
         assert_eq!(crate::upgrades::level(Some(purchases), upgrade), 1);
         assert_eq!(purchases.price(upgrade), price(upgrade, 1));
-        assert_eq!(count::<With<Knight>>(&mut app), 0, "no unit comes with it");
+        assert_eq!(
+            count::<With<DeathKnight>>(&mut app),
+            0,
+            "no unit comes with it"
+        );
     }
 
     #[test]
     fn an_upgrade_without_enough_souls_does_nothing() {
         let mut app = app();
-        let upgrade = Upgrade::KnightSpeed;
+        let upgrade = Upgrade::DeathKnightSpeed;
         set_souls(&mut app, upgrade.base_price() - 1);
 
         request(&mut app, upgrade);
@@ -541,7 +558,7 @@ mod tests {
     #[test]
     fn upgrade_buttons_show_the_next_level_and_its_price() {
         let mut app = app();
-        let upgrade = Upgrade::KnightSpeed;
+        let upgrade = Upgrade::DeathKnightSpeed;
         set_souls(&mut app, 100);
         request(&mut app, upgrade);
         app.update();
@@ -556,8 +573,8 @@ mod tests {
         let mut app = app();
         app.add_plugins((WavesPlugin, GameOverPlugin));
         set_souls(&mut app, 100);
-        request(&mut app, UnitKind::Knight);
-        request(&mut app, Upgrade::KnightSpeed);
+        request(&mut app, UnitKind::DeathKnight);
+        request(&mut app, Upgrade::DeathKnightSpeed);
 
         for state in [GameState::GameOver, GameState::Playing] {
             app.world_mut()
@@ -567,17 +584,23 @@ mod tests {
         }
 
         assert_eq!(
-            app.world().resource::<Purchases>().price(UnitKind::Knight),
-            UnitKind::Knight.base_price()
+            app.world()
+                .resource::<Purchases>()
+                .price(UnitKind::DeathKnight),
+            UnitKind::DeathKnight.base_price()
         );
         assert_eq!(
             app.world()
                 .resource::<Purchases>()
-                .bought(Upgrade::KnightSpeed),
+                .bought(Upgrade::DeathKnightSpeed),
             0,
             "upgrades are gone"
         );
-        assert_eq!(count::<With<Knight>>(&mut app), 0, "bought units are gone");
+        assert_eq!(
+            count::<With<DeathKnight>>(&mut app),
+            0,
+            "bought units are gone"
+        );
     }
 
     fn spawn_castle_with_health(app: &mut App, current: f32) {

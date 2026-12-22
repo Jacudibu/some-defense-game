@@ -1,26 +1,29 @@
 //! Every unit has a name and an age. Hovering the mouse over a unit shows a small panel in
 //! the top right with who it is and its stats.
 //!
-//! Only [`Unit`]s have names: souls and arrows don't.
+//! Only [`Unit`]s have names: souls and bones don't.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 use rand::RngExt;
 
 use crate::{
     Unit,
-    archers::{ARCHER_FIRE_INTERVAL, ARCHER_PATROL_SPEED, ARCHER_RANGE, Archer},
-    archers::{archer_fire_rate_factor, arrow_damage},
     billboard::Billboard,
     castle::MONSTER_CASTLE_DAMAGE,
-    collectors::{Collector, collector_speed},
     combat::{Damage, Health},
-    knights::{KNIGHT_SPEED, Knight, knight_speed_factor},
+    death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
+    ghosts::{Ghost, ghost_speed},
     monster_kinds::MonsterKind,
     monsters::Monster,
     player::{Player, player_speed},
     random::{GameRng, RandomPlugin},
     scene::MainCamera,
     shop::Purchases,
+    skeleton_archers::{
+        SKELETON_ARCHER_FIRE_INTERVAL, SKELETON_ARCHER_PATROL_SPEED, SKELETON_ARCHER_RANGE,
+        SkeletonArcher,
+    },
+    skeleton_archers::{bone_damage, skeleton_archer_fire_rate_factor},
 };
 
 /// Names for the castle's defenders.
@@ -175,17 +178,17 @@ fn kind_name(
     entity: Entity,
     kinds: &Query<(
         Has<Player>,
-        Has<Knight>,
-        Has<Archer>,
-        Has<Collector>,
+        Has<DeathKnight>,
+        Has<SkeletonArcher>,
+        Has<Ghost>,
         Has<Monster>,
     )>,
 ) -> &'static str {
     match kinds.get(entity) {
         Ok((true, ..)) => "Dark lord",
-        Ok((_, true, ..)) => "Knight",
-        Ok((_, _, true, ..)) => "Archer",
-        Ok((.., true, _)) => "Collector",
+        Ok((_, true, ..)) => "Death knight",
+        Ok((_, _, true, ..)) => "Skeleton archer",
+        Ok((.., true, _)) => "Ghost",
         Ok((.., true)) => "Monster",
         _ => "Unit",
     }
@@ -198,22 +201,22 @@ fn describe(
     identities: &Query<&Identity>,
     kinds: &Query<(
         Has<Player>,
-        Has<Knight>,
-        Has<Archer>,
-        Has<Collector>,
+        Has<DeathKnight>,
+        Has<SkeletonArcher>,
+        Has<Ghost>,
         Has<Monster>,
     )>,
     stats: &Query<(
         Option<&Health>,
         Option<&Damage>,
-        Option<&Collector>,
+        Option<&Ghost>,
         Option<&MonsterKind>,
     )>,
 ) -> Option<String> {
     let identity = identities.get(unit).ok()?;
-    let (health, damage, collector, monster_kind) = stats.get(unit).ok()?;
+    let (health, damage, ghost, monster_kind) = stats.get(unit).ok()?;
     let definition = monster_kind.map(|kind| kind.definition());
-    let (player, knight, archer, _, monster) = kinds.get(unit).ok()?;
+    let (player, death_knight, skeleton_archer, _, monster) = kinds.get(unit).ok()?;
     let mut lines = vec![
         identity.name.clone(),
         definition
@@ -231,8 +234,8 @@ fn describe(
 
     let damage = if monster {
         Some(MONSTER_CASTLE_DAMAGE)
-    } else if archer {
-        Some(arrow_damage(purchases))
+    } else if skeleton_archer {
+        Some(bone_damage(purchases))
     } else {
         damage.map(|damage| damage.0)
     };
@@ -244,28 +247,28 @@ fn describe(
         definition.speed
     } else if player {
         player_speed(purchases)
-    } else if knight {
-        KNIGHT_SPEED * knight_speed_factor(purchases)
-    } else if archer {
-        ARCHER_PATROL_SPEED
+    } else if death_knight {
+        DEATH_KNIGHT_SPEED * death_knight_speed_factor(purchases)
+    } else if skeleton_archer {
+        SKELETON_ARCHER_PATROL_SPEED
     } else {
-        collector_speed(purchases)
+        ghost_speed(purchases)
     };
     lines.push(format!("Speed: {speed:.1}"));
 
-    if archer {
-        let shots_per_second =
-            archer_fire_rate_factor(purchases) / ARCHER_FIRE_INTERVAL.as_secs_f32();
+    if skeleton_archer {
+        let shots_per_second = skeleton_archer_fire_rate_factor(purchases)
+            / SKELETON_ARCHER_FIRE_INTERVAL.as_secs_f32();
         lines.push(format!("Fire rate: {shots_per_second:.2} per second"));
-        lines.push(format!("Range: {ARCHER_RANGE}"));
+        lines.push(format!("Range: {SKELETON_ARCHER_RANGE}"));
     }
     if let Some(definition) = definition {
         lines.push(format!("Drops: {} souls", definition.souls));
     }
-    if let Some(collector) = collector {
+    if let Some(ghost) = ghost {
         lines.push(format!(
             "Carrying: {} / {} souls",
-            collector.carrying, collector.capacity
+            ghost.carrying, ghost.capacity
         ));
     }
     Some(lines.join("\n"))
@@ -278,15 +281,15 @@ fn show_hovered_unit(
     identities: Query<&Identity>,
     kinds: Query<(
         Has<Player>,
-        Has<Knight>,
-        Has<Archer>,
-        Has<Collector>,
+        Has<DeathKnight>,
+        Has<SkeletonArcher>,
+        Has<Ghost>,
         Has<Monster>,
     )>,
     stats: Query<(
         Option<&Health>,
         Option<&Damage>,
-        Option<&Collector>,
+        Option<&Ghost>,
         Option<&MonsterKind>,
     )>,
     mut panels: Query<(&mut Text, &mut Node), With<UnitInfoPanel>>,
@@ -311,9 +314,9 @@ fn show_hovered_unit(
 mod tests {
     use super::*;
     use crate::{
-        archers::{ARROW_DAMAGE, arrow},
-        knights::{KNIGHT_DAMAGE, knight},
+        death_knights::{DEATH_KNIGHT_DAMAGE, death_knight},
         monsters::monster,
+        skeleton_archers::{BONE_DAMAGE, bone},
         souls::soul,
     };
 
@@ -332,7 +335,7 @@ mod tests {
     #[test]
     fn units_get_a_name_and_age_that_fit_their_side() {
         let mut app = app();
-        let defender = app.world_mut().spawn(knight(Vec3::ZERO)).id();
+        let defender = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
         let attacker = app
             .world_mut()
             .spawn(monster(MonsterKind::GreenSlime, Vec3::ZERO))
@@ -347,25 +350,28 @@ mod tests {
     }
 
     #[test]
-    fn archers_have_names_too() {
+    fn skeleton_archers_have_names_too() {
         let mut app = app();
-        let archer = app.world_mut().spawn(crate::archers::archer(0.0, 1.0)).id();
+        let skeleton_archer = app
+            .world_mut()
+            .spawn(crate::skeleton_archers::skeleton_archer(0.0, 1.0))
+            .id();
 
-        let archer = identity(&app, archer).unwrap();
-        assert!(DEFENDER_NAMES.contains(&archer.name.as_str()));
+        let skeleton_archer = identity(&app, skeleton_archer).unwrap();
+        assert!(DEFENDER_NAMES.contains(&skeleton_archer.name.as_str()));
     }
 
     #[test]
-    fn souls_and_arrows_have_no_names() {
+    fn souls_and_bones_have_no_names() {
         let mut app = app();
         let soul = app.world_mut().spawn(soul(Vec3::ZERO)).id();
-        let arrow = app
+        let bone = app
             .world_mut()
-            .spawn(arrow(Vec3::Y, Vec3::X, ARROW_DAMAGE))
+            .spawn(bone(Vec3::Y, Vec3::X, BONE_DAMAGE))
             .id();
 
         assert!(identity(&app, soul).is_none());
-        assert!(identity(&app, arrow).is_none());
+        assert!(identity(&app, bone).is_none());
     }
 
     /// A billboard 1 wide and 2 tall, standing at `position` and facing +Z.
@@ -423,19 +429,28 @@ mod tests {
     #[test]
     fn hovering_a_unit_shows_who_it_is_and_its_stats() {
         let mut app = app();
-        let knight = app.world_mut().spawn(knight(Vec3::ZERO)).id();
-        let name = identity(&app, knight).unwrap().name.clone();
+        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+        let name = identity(&app, death_knight).unwrap().name.clone();
 
-        app.insert_resource(HoveredUnit(Some(knight)));
+        app.insert_resource(HoveredUnit(Some(death_knight)));
         app.update();
 
         let (text, display) = panel(&mut app);
         assert_eq!(display, Display::Flex);
-        assert!(text.starts_with(&format!("{name}\nKnight\n")), "{text}");
-        assert!(!text.contains("HP"), "knights can't be killed: {text}");
-        assert!(text.contains(&format!("Damage: {KNIGHT_DAMAGE}")), "{text}");
         assert!(
-            text.contains(&format!("Speed: {KNIGHT_SPEED:.1}")),
+            text.starts_with(&format!("{name}\nDeath knight\n")),
+            "{text}"
+        );
+        assert!(
+            !text.contains("HP"),
+            "death knights can't be killed: {text}"
+        );
+        assert!(
+            text.contains(&format!("Damage: {DEATH_KNIGHT_DAMAGE}")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("Speed: {DEATH_KNIGHT_SPEED:.1}")),
             "{text}"
         );
     }
@@ -461,8 +476,8 @@ mod tests {
     #[test]
     fn the_panel_hides_without_a_hovered_unit() {
         let mut app = app();
-        let knight = app.world_mut().spawn(knight(Vec3::ZERO)).id();
-        app.insert_resource(HoveredUnit(Some(knight)));
+        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(death_knight)));
         app.update();
 
         app.insert_resource(HoveredUnit(None));
@@ -470,8 +485,8 @@ mod tests {
         assert_eq!(panel(&mut app).1, Display::None);
 
         // A unit that's gone hides it too.
-        app.insert_resource(HoveredUnit(Some(knight)));
-        app.world_mut().despawn(knight);
+        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.world_mut().despawn(death_knight);
         app.update();
         assert_eq!(panel(&mut app).1, Display::None);
     }
