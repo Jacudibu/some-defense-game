@@ -11,7 +11,7 @@ use crate::identities::{IdentityPool, SLIMES};
 pub struct MonsterDefinition {
     /// What the kind is called, such as in the unit panel.
     pub name: &'static str,
-    /// The names and ages its units can have.
+    /// The names, ages and biographies its units can have.
     pub identities: &'static IdentityPool,
     /// The sprite's path in the assets folder. White and grey parts are tinted with `color`.
     pub sprite: &'static str,

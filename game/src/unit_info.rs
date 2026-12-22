@@ -1,4 +1,4 @@
-//! Every unit has a name and an age. Hovering the mouse over a unit shows a small panel in
+//! Every unit has a name, an age and a one-line biography. Hovering the mouse over a unit shows a small panel in
 //! the top right with who it is and its stats.
 //!
 //! Only [`Unit`]s have names: souls and bones don't.
@@ -27,11 +27,15 @@ use crate::{
     skeleton_archers::{bone_damage, skeleton_archer_fire_rate_factor},
 };
 
+/// The widest the panel gets, in logical pixels.
+const PANEL_MAX_WIDTH: f32 = 260.0;
+
 /// Who a unit is.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
     pub age: u32,
+    pub biography: &'static str,
 }
 
 /// The unit under the mouse cursor, if any.
@@ -60,7 +64,7 @@ impl Plugin for UnitInfoPlugin {
     }
 }
 
-/// Gives a new unit a random name and age: monsters from their kind's pool, everyone else from
+/// Gives a new unit a random name, age and biography: monsters from their kind's pool, everyone else from
 /// the defenders'.
 fn name_new_units(
     add: On<Add<Unit>>,
@@ -73,7 +77,12 @@ fn name_new_units(
         .map_or(&DEFENDERS, |kind| kind.definition().identities);
     let name = pool.names[rng.random_range(0..pool.names.len())].to_string();
     let age = rng.random_range(pool.ages.clone());
-    commands.entity(add.entity).insert(Identity { name, age });
+    let biography = pool.biographies[rng.random_range(0..pool.biographies.len())];
+    commands.entity(add.entity).insert(Identity {
+        name,
+        age,
+        biography,
+    });
 }
 
 /// Finds the frontmost unit whose billboard the `ray` passes through. Billboards are quads
@@ -135,6 +144,8 @@ fn spawn_panel(mut commands: Commands) {
             // Below the soul counter.
             top: Val::Px(44.0),
             right: Val::Px(12.0),
+            // Longer lines wrap.
+            max_width: Val::Px(PANEL_MAX_WIDTH),
             padding: UiRect::all(Val::Px(8.0)),
             border_radius: BorderRadius::all(Val::Px(6.0)),
             display: Display::None,
@@ -195,6 +206,7 @@ fn describe(
             .map_or(kind_name(unit, kinds), |definition| definition.name)
             .to_string(),
         format!("Age: {}", identity.age),
+        identity.biography.to_string(),
     ];
     // Units that can't be killed have no HP to show.
     if let Some(health) = health {
@@ -311,11 +323,13 @@ mod tests {
     }
 
     fn fits(identity: &Identity, pool: &IdentityPool) -> bool {
-        pool.names.contains(&identity.name.as_str()) && pool.ages.contains(&identity.age)
+        pool.names.contains(&identity.name.as_str())
+            && pool.ages.contains(&identity.age)
+            && pool.biographies.contains(&identity.biography)
     }
 
     #[test]
-    fn defenders_and_slimes_get_names_and_ages_from_their_own_pools() {
+    fn defenders_and_slimes_draw_their_identities_from_their_own_pools() {
         let mut app = app();
         for _ in 0..20 {
             let defender = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
@@ -411,7 +425,11 @@ mod tests {
     fn hovering_a_unit_shows_who_it_is_and_its_stats() {
         let mut app = app();
         let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
-        let name = identity(&app, death_knight).unwrap().name.clone();
+        let Identity {
+            name,
+            age,
+            biography,
+        } = identity(&app, death_knight).unwrap().clone();
 
         app.insert_resource(HoveredUnit(Some(death_knight)));
         app.update();
@@ -419,7 +437,7 @@ mod tests {
         let (text, display) = panel(&mut app);
         assert_eq!(display, Display::Flex);
         assert!(
-            text.starts_with(&format!("{name}\nDeath knight\n")),
+            text.starts_with(&format!("{name}\nDeath knight\nAge: {age}\n{biography}\n")),
             "{text}"
         );
         assert!(
