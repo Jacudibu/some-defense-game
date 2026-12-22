@@ -9,7 +9,7 @@ use rand::RngExt;
 use crate::{
     GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
-    castle::{CASTLE_RADIUS, direction_around_castle},
+    castle::direction_around_castle,
     collision::{Collider, Side},
     combat::{Damage, Kills, KnockbackPower, RecoveryTime},
     configure_game_systems,
@@ -17,6 +17,7 @@ use crate::{
     movement::Velocity,
     random::GameRng,
     shop::Purchases,
+    tiers::{CurrentTier, TierDefinition},
     upgrades::{Upgrade, level, speed_factor},
 };
 
@@ -36,8 +37,9 @@ pub const DEATH_KNIGHT_KNOCKBACK: f32 = 2.5;
 pub const DEATH_KNIGHT_RECOVERY: Duration = Duration::from_millis(600);
 /// Monsters closer than this to a death knight get charged.
 pub const DEATH_KNIGHT_SIGHT: f32 = 12.0;
-/// Death knights wander between these distances from the center of the castle.
-pub const WANDER_MIN_DISTANCE: f32 = CASTLE_RADIUS + 2.0;
+/// Wandering death knights stay at least this far away from the castle's wall.
+pub const WANDER_CLEARANCE: f32 = 2.0;
+/// The farthest they wander from the center of the castle.
 pub const WANDER_MAX_DISTANCE: f32 = 16.0;
 /// How many gates the castle has. They're spread evenly around the castle, starting at
 /// the one facing the camera.
@@ -56,11 +58,12 @@ pub struct DeathKnight;
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Wander(pub Option<Vec3>);
 
-/// Where gate number `index` is: just outside the castle wall. Indices wrap around.
-pub fn gate_position(index: usize) -> Vec3 {
+/// Where gate number `index` is: just outside the wall of the given tier. Indices
+/// wrap around.
+pub fn gate_position(index: usize, tier: &TierDefinition) -> Vec3 {
     let angle = (index % GATE_COUNT) as f32 / GATE_COUNT as f32 * std::f32::consts::TAU;
     // Angle 0 is the gate facing the camera, which looks toward -Z.
-    Vec3::new(angle.sin(), 0.0, angle.cos()) * (CASTLE_RADIUS + DEATH_KNIGHT_RADIUS + 0.2)
+    Vec3::new(angle.sin(), 0.0, angle.cos()) * (tier.radius + DEATH_KNIGHT_RADIUS + 0.2)
 }
 
 /// Everything a death knight needs, standing at `position`.
@@ -114,10 +117,13 @@ pub fn death_knight_speed_factor(purchases: Option<&Purchases>) -> f32 {
 fn steer_death_knights(
     mut rng: ResMut<GameRng>,
     purchases: Option<Res<Purchases>>,
+    tier: Res<CurrentTier>,
     mut death_knights: Query<(&Transform, &mut Velocity, &mut Wander), With<DeathKnight>>,
     monsters: Query<&Transform, With<Monster>>,
 ) {
     let speed_up = death_knight_speed_factor(purchases.as_deref());
+    let tier = tier.definition();
+    let wander_distances = tier.radius + WANDER_CLEARANCE..WANDER_MAX_DISTANCE;
     for (transform, mut velocity, mut wander) in &mut death_knights {
         let position = transform.translation.with_y(0.0);
         let nearest = monsters
@@ -135,7 +141,7 @@ fn steer_death_knights(
             // Charging resets wandering, so the death knight picks a fresh spot nearby
             // afterwards.
             wander.0 = None;
-            velocity.0 = direction_around_castle(position, monster, DEATH_KNIGHT_RADIUS)
+            velocity.0 = direction_around_castle(position, monster, DEATH_KNIGHT_RADIUS, tier)
                 * DEATH_KNIGHT_SPEED
                 * speed_up;
             continue;
@@ -145,13 +151,13 @@ fn steer_death_knights(
             Some(destination) if destination.distance(position) > ARRIVAL_DISTANCE => destination,
             _ => {
                 let angle = rng.random_range(0.0..std::f32::consts::TAU);
-                let distance = rng.random_range(WANDER_MIN_DISTANCE..WANDER_MAX_DISTANCE);
+                let distance = rng.random_range(wander_distances.clone());
                 let destination = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
                 wander.0 = Some(destination);
                 destination
             }
         };
-        velocity.0 = direction_around_castle(position, destination, DEATH_KNIGHT_RADIUS)
+        velocity.0 = direction_around_castle(position, destination, DEATH_KNIGHT_RADIUS, tier)
             * DEATH_KNIGHT_WANDER_SPEED
             * speed_up;
     }
@@ -185,12 +191,17 @@ mod tests {
         combat::{CombatPlugin, Health},
         monsters::monster,
         movement::MovementPlugin,
+        tiers::{CASTLE, StartingTier, Tier},
     };
     use bevy::time::TimeUpdateStrategy;
+
+    const CASTLE_RADIUS: f32 = CASTLE.radius;
+    const WANDER_MIN_DISTANCE: f32 = CASTLE_RADIUS + WANDER_CLEARANCE;
 
     fn app() -> App {
         let mut app = App::new();
         app.insert_resource(GameRng::seeded(3))
+            .insert_resource(StartingTier(Tier::Castle))
             .add_plugins((MinimalPlugins, MovementPlugin, DeathKnightsPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 50,
@@ -212,14 +223,17 @@ mod tests {
     #[test]
     fn gates_are_just_outside_the_castle_wall() {
         for index in 0..GATE_COUNT {
-            let gate = gate_position(index);
+            let gate = gate_position(index, &CASTLE);
             assert!(gate.length() > CASTLE_RADIUS + DEATH_KNIGHT_RADIUS);
             assert!(gate.length() < CASTLE_RADIUS + DEATH_KNIGHT_RADIUS + 1.0);
             assert_eq!(gate.y, 0.0);
         }
         // The first gate faces the camera.
-        assert!(gate_position(0).z > 0.0);
-        assert_eq!(gate_position(GATE_COUNT), gate_position(0));
+        assert!(gate_position(0, &CASTLE).z > 0.0);
+        assert_eq!(
+            gate_position(GATE_COUNT, &CASTLE),
+            gate_position(0, &CASTLE)
+        );
     }
 
     #[test]
@@ -266,7 +280,10 @@ mod tests {
     #[test]
     fn without_monsters_in_sight_death_knights_wander_around_the_castle() {
         let mut app = app();
-        let death_knight = app.world_mut().spawn(death_knight(gate_position(0))).id();
+        let death_knight = app
+            .world_mut()
+            .spawn(death_knight(gate_position(0, &CASTLE)))
+            .id();
         spawn_monster(&mut app, Vec3::new(0.0, 0.0, -35.0));
 
         let mut destinations = Vec::new();

@@ -16,7 +16,6 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems, RunScoped, Unit,
     billboard::{Pose, UnitAppearance},
-    castle::{CASTLE_HEIGHT, CASTLE_RADIUS},
     collision::{Collider, Side},
     combat::{Damage, Kills, KnockbackPower, Projectile, ThrownBy},
     configure_game_systems,
@@ -24,6 +23,7 @@ use crate::{
     movement::Velocity,
     random::GameRng,
     shop::Purchases,
+    tiers::{CurrentTier, TierDefinition},
     upgrades::{Upgrade, level, speed_factor},
 };
 
@@ -38,8 +38,6 @@ pub const SKELETON_ARCHER_FIRE_INTERVAL_VARIATION: f32 = 0.1;
 pub const SKELETON_ARCHER_PATROL_SPEED: f32 = 1.0;
 pub const SKELETON_ARCHER_RADIUS: f32 = 0.4;
 pub const SKELETON_ARCHER_HEIGHT: f32 = 1.4;
-/// Skeleton archers walk on this circle on top of the castle, a little inside its outer edge.
-pub const WALL_RADIUS: f32 = CASTLE_RADIUS - 0.6;
 const SKELETON_ARCHER_COLOR: Color = Color::srgb(0.30, 0.75, 0.80);
 
 /// Each level of the fire rate upgrade adds this much of the base fire rate.
@@ -111,14 +109,14 @@ pub struct LandedBone;
 #[derive(Resource, Debug, Default)]
 pub struct LandedBones(pub VecDeque<Entity>);
 
-/// Where on the wall a skeleton archer at `angle` stands.
-pub fn wall_position(angle: f32) -> Vec3 {
-    Vec3::new(angle.cos(), 0.0, angle.sin()) * WALL_RADIUS + Vec3::Y * CASTLE_HEIGHT
+/// Where on top of the given tier a skeleton archer at `angle` stands.
+pub fn wall_position(angle: f32, tier: &TierDefinition) -> Vec3 {
+    Vec3::new(angle.cos(), 0.0, angle.sin()) * tier.patrol_radius + Vec3::Y * tier.top
 }
 
 /// Everything a skeleton archer needs, standing on the wall at `angle`, walking in `direction`
 /// (1 or -1).
-pub fn skeleton_archer(angle: f32, direction: f32) -> impl Bundle {
+pub fn skeleton_archer(angle: f32, direction: f32, tier: &TierDefinition) -> impl Bundle + use<> {
     (
         Name::new("Skeleton archer"),
         Unit,
@@ -126,7 +124,7 @@ pub fn skeleton_archer(angle: f32, direction: f32) -> impl Bundle {
         Reload::ready(),
         Kills::default(),
         RunScoped,
-        Transform::from_translation(wall_position(angle)),
+        Transform::from_translation(wall_position(angle, tier)),
         UnitAppearance {
             sprite: None,
             color: SKELETON_ARCHER_COLOR,
@@ -137,10 +135,10 @@ pub fn skeleton_archer(angle: f32, direction: f32) -> impl Bundle {
 }
 
 /// A skeleton archer at a random spot on the wall, walking in a random direction.
-pub fn random_skeleton_archer(rng: &mut GameRng) -> impl Bundle + use<> {
+pub fn random_skeleton_archer(rng: &mut GameRng, tier: &TierDefinition) -> impl Bundle + use<> {
     let angle = rng.random_range(0.0..std::f32::consts::TAU);
     let direction = if rng.random_bool(0.5) { 1.0 } else { -1.0 };
-    skeleton_archer(angle, direction)
+    skeleton_archer(angle, direction, tier)
 }
 
 pub fn bone(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
@@ -205,11 +203,16 @@ impl Plugin for SkeletonArchersPlugin {
     }
 }
 
-fn patrol(time: Res<Time>, mut skeleton_archers: Query<(&mut SkeletonArcher, &mut Transform)>) {
-    let turn = SKELETON_ARCHER_PATROL_SPEED / WALL_RADIUS * time.delta_secs();
+fn patrol(
+    time: Res<Time>,
+    mut skeleton_archers: Query<(&mut SkeletonArcher, &mut Transform)>,
+    tier: Res<CurrentTier>,
+) {
+    let tier = tier.definition();
+    let turn = SKELETON_ARCHER_PATROL_SPEED / tier.patrol_radius * time.delta_secs();
     for (mut skeleton_archer, mut transform) in &mut skeleton_archers {
         skeleton_archer.angle += skeleton_archer.direction * turn;
-        transform.translation = wall_position(skeleton_archer.angle);
+        transform.translation = wall_position(skeleton_archer.angle, tier);
     }
 }
 
@@ -368,6 +371,7 @@ mod tests {
         death_knights::death_knight,
         monsters::monster,
         movement::{Knockback, MovementPlugin},
+        tiers::{CASTLE, StartingTier, Tier},
     };
     use bevy::time::TimeUpdateStrategy;
 
@@ -376,6 +380,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.insert_resource(GameRng::seeded(5))
+            .insert_resource(StartingTier(Tier::Castle))
             .add_plugins((MinimalPlugins, SkeletonArchersPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
         app
@@ -405,7 +410,10 @@ mod tests {
     #[test]
     fn skeleton_archers_walk_along_the_top_of_the_wall() {
         let mut app = app();
-        let skeleton_archer = app.world_mut().spawn(skeleton_archer(0.0, 1.0)).id();
+        let skeleton_archer = app
+            .world_mut()
+            .spawn(skeleton_archer(0.0, 1.0, &CASTLE))
+            .id();
 
         run_for(&mut app, Duration::from_secs(2));
 
@@ -414,15 +422,15 @@ mod tests {
             .get::<Transform>(skeleton_archer)
             .unwrap()
             .translation;
-        assert!((position.with_y(0.0).length() - WALL_RADIUS).abs() < 1e-4);
-        assert_eq!(position.y, CASTLE_HEIGHT);
+        assert!((position.with_y(0.0).length() - CASTLE.patrol_radius).abs() < 1e-4);
+        assert_eq!(position.y, CASTLE.top);
         assert!(position.z > 0.5, "walked counterclockwise: {position}");
     }
 
     #[test]
     fn skeleton_archers_dont_throw_without_a_monster_in_range() {
         let mut app = app();
-        app.world_mut().spawn(skeleton_archer(0.0, 1.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 1.0, &CASTLE));
         spawn_monster(&mut app, Vec3::new(30.0, 0.0, 0.0));
 
         run_for(&mut app, Duration::from_secs(3));
@@ -433,7 +441,7 @@ mod tests {
     #[test]
     fn skeleton_archers_throw_at_their_fire_rate() {
         let mut app = app();
-        app.world_mut().spawn(skeleton_archer(0.0, 1.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 1.0, &CASTLE));
         spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
 
         app.update();
@@ -479,7 +487,8 @@ mod tests {
         let mut app = app();
         spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
         for i in 0..20 {
-            app.world_mut().spawn(skeleton_archer(i as f32 * 0.01, 0.0));
+            app.world_mut()
+                .spawn(skeleton_archer(i as f32 * 0.01, 0.0, &CASTLE));
         }
         app.update();
 
@@ -508,7 +517,7 @@ mod tests {
     fn bones_land_on_a_standing_monster() {
         let mut app = app();
         app.add_plugins(MovementPlugin);
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
         let target = Vec3::new(12.0, 0.0, 3.0);
         spawn_monster(&mut app, target);
 
@@ -533,7 +542,7 @@ mod tests {
     fn bones_hit_a_moving_monster() {
         let mut app = app();
         app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
         let monster = spawn_monster(&mut app, Vec3::new(10.0, 0.0, -4.0));
         app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
 
@@ -577,11 +586,14 @@ mod tests {
     fn a_bones_kill_counts_for_whoever_threw_it() {
         let mut app = app();
         app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
-        let thrower = app.world_mut().spawn(skeleton_archer(0.0, 0.0)).id();
+        let thrower = app
+            .world_mut()
+            .spawn(skeleton_archer(0.0, 0.0, &CASTLE))
+            .id();
         // Too far away to throw anything.
         let other = app
             .world_mut()
-            .spawn(skeleton_archer(std::f32::consts::PI, 0.0))
+            .spawn(skeleton_archer(std::f32::consts::PI, 0.0, &CASTLE))
             .id();
         let monster = spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
         app.world_mut().get_mut::<Health>(monster).unwrap().0 = BONE_DAMAGE;
@@ -870,7 +882,7 @@ mod tests {
 
     fn throws_in(app: &mut App, duration: Duration) -> usize {
         spawn_monster(app, Vec3::new(10.0, 0.0, 0.0));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
         let mut bones = std::collections::HashSet::new();
         for _ in 0..duration.div_duration_f32(FRAME).ceil() as u32 {
             app.update();
@@ -890,7 +902,7 @@ mod tests {
         let skeleton_archers: Vec<Entity> = (0..20)
             .map(|i| {
                 app.world_mut()
-                    .spawn(skeleton_archer(i as f32 * 0.01, 0.0))
+                    .spawn(skeleton_archer(i as f32 * 0.01, 0.0, &CASTLE))
                     .id()
             })
             .collect();
@@ -939,7 +951,7 @@ mod tests {
         let mut app = app();
         set_level(&mut app, Upgrade::SkeletonArcherDamage, 2);
         spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
-        app.world_mut().spawn(skeleton_archer(0.0, 0.0));
+        app.world_mut().spawn(skeleton_archer(0.0, 0.0, &CASTLE));
         app.update();
 
         let damage = app

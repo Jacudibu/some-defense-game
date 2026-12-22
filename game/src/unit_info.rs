@@ -341,7 +341,11 @@ mod tests {
         let mut app = app();
         let skeleton_archer = app
             .world_mut()
-            .spawn(crate::skeleton_archers::skeleton_archer(0.0, 1.0))
+            .spawn(crate::skeleton_archers::skeleton_archer(
+                0.0,
+                1.0,
+                &crate::tiers::CASTLE,
+            ))
             .id();
 
         let skeleton_archer = identity(&app, skeleton_archer).unwrap();

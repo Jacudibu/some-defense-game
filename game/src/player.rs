@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use crate::{
     GameState, GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
-    castle::CASTLE_RADIUS,
     collision::{Collider, Side},
     combat::{Damage, Kills, KnockbackPower, RecoveryTime},
     configure_game_systems,
@@ -16,6 +15,7 @@ use crate::{
     movement::Velocity,
     scene::GROUND_SIZE,
     shop::Purchases,
+    tiers::CASTLE,
     upgrades::{Upgrade, level, speed_factor},
 };
 
@@ -30,8 +30,9 @@ pub const PLAYER_DAMAGE: f32 = 2.0;
 pub const PLAYER_KNOCKBACK: f32 = 2.5;
 pub const PLAYER_RECOVERY: Duration = Duration::from_millis(600);
 const PLAYER_COLOR: Color = Color::srgb(0.50, 0.20, 0.70);
-/// Where each run starts: just outside the castle gate, on the side facing the camera.
-const START_POSITION: Vec3 = Vec3::new(0.0, 0.0, CASTLE_RADIUS + 1.5);
+/// Where each run starts: in front of the castle, on the side facing the camera. There, it isn't in
+/// the way of any tier.
+const START_POSITION: Vec3 = Vec3::new(0.0, 0.0, CASTLE.radius + 1.5);
 /// How far from the center the player character can walk: to the edge of the ground.
 const MAX_DISTANCE: f32 = GROUND_SIZE / 2.0 - 1.0;
 

@@ -25,15 +25,16 @@ use crate::{
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
     souls::SoulArrived,
+    tiers::{CurrentTier, TierDefinition, reset_tier},
     unit_info::Identity,
     upgrades::{Upgrade, level},
 };
 
-/// Radius of the castle cylinder. This is also its collision radius (see ADR 0002).
-pub const CASTLE_RADIUS: f32 = 4.0;
-/// Height of the castle cylinder.
-pub const CASTLE_HEIGHT: f32 = 3.0;
-pub const CASTLE_MAX_HEALTH: f32 = 20.0;
+/// The castle's collider is at least this tall, so attackers run into the ritual circle, too,
+/// although it's flat.
+const MIN_COLLIDER_HEIGHT: f32 = 1.0;
+/// The flat ritual circle is drawn this high.
+const MIN_MODEL_HEIGHT: f32 = 0.05;
 /// Each level of the HP upgrade adds this much maximum health, and heals as much.
 pub const CASTLE_HEALTH_PER_LEVEL: f32 = 5.0;
 /// Each level of the thorns upgrade adds this much damage to monsters running into the
@@ -121,7 +122,7 @@ impl Plugin for CastlePlugin {
             .add_message::<Bought>()
             .add_message::<SoulArrived>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
-            .add_systems(OnEnter(GameState::Playing), reset_castle)
+            .add_systems(OnEnter(GameState::Playing), reset_castle.after(reset_tier))
             .add_systems(
                 Update,
                 (
@@ -129,6 +130,10 @@ impl Plugin for CastlePlugin {
                     (upgrade_castle_health, repair_with_purchases)
                         .chain()
                         .in_set(GameSystems::Spawn),
+                    fit_castle_to_tier
+                        .run_if(resource_changed::<CurrentTier>)
+                        .after(GameSystems::Spawn)
+                        .before(GameSystems::Steer),
                     // Outside of the game's system sets, so that the last hit's flash and
                     // shake still finish on the game over screen.
                     show_castle_hits.after(GameSystems::ResolveCollisions),
@@ -148,7 +153,9 @@ fn spawn_castle(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    tier: Res<CurrentTier>,
 ) {
+    let tier = tier.definition();
     let castle_materials = CastleMaterials {
         normal: materials.add(CASTLE_COLOR),
         flash: materials.add(StandardMaterial {
@@ -163,30 +170,56 @@ fn spawn_castle(
             Castle,
             Kills::default(),
             CastleGlow::default(),
-            Collider {
-                radius: CASTLE_RADIUS,
-                height: CASTLE_HEIGHT,
-            },
+            castle_collider(tier),
             Side::Player,
             CastleHealth {
-                current: CASTLE_MAX_HEALTH,
-                max: CASTLE_MAX_HEALTH,
+                current: tier.health,
+                max: tier.health,
             },
         ))
         .with_child((
             Name::new("Castle model"),
             CastleModel,
-            Mesh3d(meshes.add(Cylinder::new(CASTLE_RADIUS, CASTLE_HEIGHT))),
+            Mesh3d(meshes.add(Cylinder::new(1.0, 1.0))),
             MeshMaterial3d(castle_materials.normal.clone()),
-            model_transform(Vec3::ZERO),
+            model_transform(tier, Vec3::ZERO),
         ));
     commands.insert_resource(castle_materials);
 }
 
-/// Where the castle model sits, moved by `offset` while shaking. A cylinder mesh is centered
-/// on its origin, so it's lifted to stand on the ground.
-fn model_transform(offset: Vec3) -> Transform {
-    Transform::from_translation(Vec3::Y * CASTLE_HEIGHT / 2.0 + offset)
+fn castle_collider(tier: &TierDefinition) -> Collider {
+    Collider {
+        radius: tier.radius,
+        height: tier.wall_height.max(MIN_COLLIDER_HEIGHT),
+    }
+}
+
+/// Where the castle model sits and how big it is, moved by `offset` while shaking. It's a
+/// cylinder with radius and height 1, centered on its origin, so it's scaled to the tier's
+/// size and lifted to stand on the ground.
+fn model_transform(tier: &TierDefinition, offset: Vec3) -> Transform {
+    let height = tier.wall_height.max(tier.top).max(MIN_MODEL_HEIGHT);
+    Transform::from_translation(Vec3::Y * height / 2.0 + offset).with_scale(Vec3::new(
+        tier.radius,
+        height,
+        tier.radius,
+    ))
+}
+
+/// Gives the castle the size of its new tier. Friendly units that end up inside are moved out
+/// in the same frame, by [`keep_friendly_units_outside`].
+fn fit_castle_to_tier(
+    tier: Res<CurrentTier>,
+    mut castles: Query<&mut Collider, With<Castle>>,
+    mut models: Query<&mut Transform, With<CastleModel>>,
+) {
+    let tier = tier.definition();
+    for mut collider in &mut castles {
+        *collider = castle_collider(tier);
+    }
+    for mut transform in &mut models {
+        *transform = model_transform(tier, Vec3::ZERO);
+    }
 }
 
 /// Restores the castle to its starting health at the start of every run, and forgets its
@@ -194,19 +227,24 @@ fn model_transform(offset: Vec3) -> Transform {
 fn reset_castle(
     mut commands: Commands,
     mut castles: Query<(Entity, &mut CastleHealth, &mut Kills)>,
+    tier: Res<CurrentTier>,
 ) {
     for (castle, mut health, mut kills) in &mut castles {
         *kills = Kills::default();
-        health.max = CASTLE_MAX_HEALTH;
+        health.max = tier.definition().health;
         health.current = health.max;
         commands.entity(castle).remove::<CastleHit>();
     }
 }
 
-/// Gives the castle the maximum health of the current HP upgrade level. Raising it heals the
-/// castle by as much.
-fn upgrade_castle_health(purchases: Option<Res<Purchases>>, mut castles: Query<&mut CastleHealth>) {
-    let max = CASTLE_MAX_HEALTH
+/// Gives the castle the maximum health of its tier and the current HP upgrade level. Raising
+/// it heals the castle by as much.
+fn upgrade_castle_health(
+    purchases: Option<Res<Purchases>>,
+    tier: Res<CurrentTier>,
+    mut castles: Query<&mut CastleHealth>,
+) {
+    let max = tier.definition().health
         + level(purchases.as_deref(), Upgrade::CastleHealth) as f32 * CASTLE_HEALTH_PER_LEVEL;
     for mut health in &mut castles {
         if health.max == max {
@@ -336,18 +374,22 @@ const STEERING_CLEARANCE: f32 = 0.3;
 const WALL_TOLERANCE: f32 = 0.05;
 
 /// The direction a ground unit at `from` with the given `radius` should walk to reach `to`
-/// without running into the castle. The result is a unit vector on the ground, or zero if
+/// without running into the castle, which has the given `tier`. The result is a unit vector on the ground, or zero if
 /// `from` and `to` are the same point.
 ///
 /// If the castle isn't in the way, that's straight at `to`. Otherwise it's toward the point
 /// where the unit's path touches the castle on the side closer to `to`, or along the wall if
-/// the unit is already standing against it. The castle stands at the origin.
-pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
+/// the unit is already standing against it. The castle stands at the origin. Tiers that don't
+/// block units are never in the way.
+pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32, tier: &TierDefinition) -> Vec3 {
     let from = from.with_y(0.0);
     let to = to.with_y(0.0);
     let straight = (to - from).normalize_or_zero();
+    if !tier.blocks_units {
+        return straight;
+    }
     // Units can't get closer to the center than this, because the castle pushes them out.
-    let blocked_radius = CASTLE_RADIUS + radius;
+    let blocked_radius = tier.radius + radius;
     // When going around, units keep a little more room, so they don't scrape along the wall.
     let clear_radius = blocked_radius + STEERING_CLEARANCE;
 
@@ -402,17 +444,22 @@ pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32) -> Vec3 {
 fn keep_friendly_units_outside(
     mut units: Query<(&mut Transform, &Collider, &Side), (Without<Castle>, Without<Projectile>)>,
     castles: Query<&Transform, With<Castle>>,
+    tier: Res<CurrentTier>,
 ) {
+    let tier = tier.definition();
     let Ok(castle) = castles.single() else {
         return;
     };
+    if !tier.blocks_units {
+        return;
+    }
     let center = castle.translation.with_y(0.0);
     for (mut transform, collider, side) in &mut units {
-        if *side == Side::Monster || transform.translation.y >= CASTLE_HEIGHT {
+        if *side == Side::Monster || transform.translation.y >= tier.wall_height {
             continue;
         }
         let offset = transform.translation.with_y(0.0) - center;
-        let min_distance = CASTLE_RADIUS + collider.radius;
+        let min_distance = tier.radius + collider.radius;
         if offset.length_squared() >= min_distance * min_distance {
             continue;
         }
@@ -428,6 +475,7 @@ fn show_castle_hits(
     mut commands: Commands,
     time: Res<Time>,
     materials: Res<CastleMaterials>,
+    tier: Res<CurrentTier>,
     mut castles: Query<(Entity, &mut CastleHit, &Children), With<Castle>>,
     mut models: Query<(&mut Transform, &mut MeshMaterial3d<StandardMaterial>), With<CastleModel>>,
 ) {
@@ -445,7 +493,7 @@ fn show_castle_hits(
 
         for child in children.iter() {
             if let Ok((mut transform, mut material)) = models.get_mut(child) {
-                *transform = model_transform(offset);
+                *transform = model_transform(tier.definition(), offset);
                 material.0 = if flashing {
                     materials.flash.clone()
                 } else {
@@ -529,8 +577,13 @@ mod tests {
         monsters::{MonstersPlugin, monster},
         movement::{Knockback, MovementPlugin},
         player::{PLAYER_RADIUS, Player, PlayerPlugin},
+        tiers::{CASTLE, StartingTier, Tier},
     };
     use bevy::time::TimeUpdateStrategy;
+
+    const CASTLE_RADIUS: f32 = CASTLE.radius;
+    const CASTLE_HEIGHT: f32 = CASTLE.wall_height;
+    const CASTLE_MAX_HEALTH: f32 = CASTLE.health;
 
     fn app() -> App {
         let mut app = base_app();
@@ -540,7 +593,8 @@ mod tests {
 
     fn base_app() -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        app.insert_resource(StartingTier(Tier::Castle))
+            .add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -846,7 +900,7 @@ mod tests {
         );
         assert_ne!(
             app.world().get::<Transform>(model).unwrap().translation,
-            model_transform(Vec3::ZERO).translation
+            model_transform(&CASTLE, Vec3::ZERO).translation
         );
 
         for _ in 0..20 {
@@ -862,7 +916,7 @@ mod tests {
         );
         assert_eq!(
             *app.world().get::<Transform>(model).unwrap(),
-            model_transform(Vec3::ZERO)
+            model_transform(&CASTLE, Vec3::ZERO)
         );
     }
 
@@ -942,7 +996,7 @@ mod tests {
     fn units_walk_straight_when_the_castle_isnt_in_the_way() {
         let from = Vec3::new(10.0, 0.0, 0.0);
         let to = Vec3::new(10.0, 0.0, -10.0);
-        assert_eq!(direction_around_castle(from, to, 0.5), Vec3::NEG_Z);
+        assert_eq!(direction_around_castle(from, to, 0.5, &CASTLE), Vec3::NEG_Z);
     }
 
     #[test]
@@ -950,7 +1004,7 @@ mod tests {
         let from = Vec3::new(0.0, 0.0, 10.0);
         let to = Vec3::new(-1.0, 0.0, -10.0);
 
-        let direction = direction_around_castle(from, to, 0.5);
+        let direction = direction_around_castle(from, to, 0.5, &CASTLE);
 
         assert!(direction.x < 0.0, "goes around the left: {direction}");
         assert!(direction.z < 0.0, "still makes progress: {direction}");
@@ -964,7 +1018,7 @@ mod tests {
         let from = Vec3::new(0.0, 0.0, CASTLE_RADIUS + 0.5);
         let to = Vec3::new(3.0, 0.0, 12.0);
 
-        let direction = direction_around_castle(from, to, 0.5);
+        let direction = direction_around_castle(from, to, 0.5, &CASTLE);
 
         assert!(
             direction.abs_diff_eq((to - from).normalize(), 1e-5),
@@ -977,7 +1031,7 @@ mod tests {
         let from = Vec3::new(9.0, 0.0, 2.0);
         let to = Vec3::new(CASTLE_RADIUS + 0.45, 0.0, 1.0);
 
-        let direction = direction_around_castle(from, to, 0.5);
+        let direction = direction_around_castle(from, to, 0.5, &CASTLE);
 
         assert!(
             direction.abs_diff_eq((to - from).normalize(), 1e-5),
@@ -990,7 +1044,7 @@ mod tests {
         let from = Vec3::new(0.0, 0.0, CASTLE_RADIUS + 0.5);
         let to = Vec3::new(0.5, 0.0, -10.0);
 
-        let direction = direction_around_castle(from, to, 0.5);
+        let direction = direction_around_castle(from, to, 0.5, &CASTLE);
 
         assert!(direction.z.abs() < 1e-5, "along the wall: {direction}");
         assert!(direction.x > 0.0, "toward the target's side: {direction}");
@@ -1044,5 +1098,87 @@ mod tests {
             app.update();
             assert!(ground_distance(&app, death_knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
         }
+    }
+
+    #[test]
+    fn moving_up_makes_the_castle_bigger_and_pushes_units_out() {
+        let mut app = base_app();
+        app.insert_resource(StartingTier(Tier::FortifiedCircle));
+        app.update();
+        let castle = castle(&mut app);
+        app.world_mut()
+            .get_mut::<CastleHealth>(castle)
+            .unwrap()
+            .current = 7.0;
+        let radius = |app: &App| app.world().get::<Collider>(castle).unwrap().radius;
+        assert_eq!(radius(&app), Tier::FortifiedCircle.definition().radius);
+        let at_the_wall = Vec3::X * (Tier::FortifiedCircle.definition().radius + 0.5);
+        let death_knight = app.world_mut().spawn(death_knight(at_the_wall)).id();
+
+        app.insert_resource(CurrentTier(Tier::Castle));
+        app.update();
+
+        assert_eq!(radius(&app), CASTLE_RADIUS);
+        assert!(ground_distance(&app, death_knight) >= CASTLE_RADIUS + 0.5 - 1e-3);
+        let gained = CASTLE_MAX_HEALTH - Tier::FortifiedCircle.definition().health;
+        assert_eq!(health(&mut app), 7.0 + gained, "health carries over");
+    }
+
+    #[test]
+    fn units_walk_across_the_ritual_circle() {
+        let from = Vec3::new(0.0, 0.0, 10.0);
+        let to = Vec3::new(0.0, 0.0, -10.0);
+        let tier = Tier::RitualCircle.definition();
+        assert_eq!(direction_around_castle(from, to, 0.5, tier), Vec3::NEG_Z);
+
+        let mut app = base_app();
+        app.insert_resource(StartingTier(Tier::RitualCircle));
+        app.update();
+        let death_knight = app.world_mut().spawn(death_knight(Vec3::X)).id();
+        app.update();
+        assert_eq!(ground_distance(&app, death_knight), 1.0, "not pushed out");
+    }
+
+    #[test]
+    fn attackers_bounce_off_the_ritual_circle() {
+        let mut app = base_app();
+        app.insert_resource(StartingTier(Tier::RitualCircle));
+        app.update();
+        let full = health(&mut app);
+        let edge = Tier::RitualCircle.definition().radius + 0.3;
+        let monster = app
+            .world_mut()
+            .spawn(monster(MonsterKind::GreenSlime, Vec3::X * edge))
+            .id();
+        for _ in 0..10 {
+            app.update();
+        }
+
+        assert_eq!(health(&mut app), full - MONSTER_CASTLE_DAMAGE);
+        assert!(ground_distance(&app, monster) > edge + 1.0);
+    }
+
+    #[test]
+    fn a_new_run_starts_at_the_first_tier_again() {
+        let mut app = base_app();
+        app.insert_resource(StartingTier::default());
+        app.update();
+        app.insert_resource(CurrentTier(Tier::Castle));
+        app.update();
+
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+
+        let first = Tier::RitualCircle.definition();
+        let castle = castle(&mut app);
+        assert_eq!(
+            app.world().get::<Collider>(castle).unwrap().radius,
+            first.radius
+        );
+        assert_eq!(health(&mut app), first.health);
     }
 }

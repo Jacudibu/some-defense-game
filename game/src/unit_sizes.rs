@@ -108,7 +108,11 @@ mod tests {
             .map(|_| {
                 let skeleton_archer = app
                     .world_mut()
-                    .spawn(crate::skeleton_archers::skeleton_archer(0.0, 1.0))
+                    .spawn(crate::skeleton_archers::skeleton_archer(
+                        0.0,
+                        1.0,
+                        &crate::tiers::CASTLE,
+                    ))
                     .id();
                 app.world()
                     .get::<UnitAppearance>(skeleton_archer)

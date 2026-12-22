@@ -13,12 +13,12 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems, RunScoped,
     billboard::UnitAppearance,
-    castle::CASTLE_HEIGHT,
     combat::MonsterKilled,
     configure_game_systems,
     player::Player,
     random::GameRng,
     shop::Purchases,
+    tiers::CurrentTier,
     upgrades::{Upgrade, level},
 };
 
@@ -89,7 +89,8 @@ impl Swirling {
         }
     }
 
-    fn position(&self) -> Vec3 {
+    /// Where it is right now, on its way to the top of the castle at height `top`.
+    fn position(&self, top: f32) -> Vec3 {
         let progress = (self.elapsed / SWIRL_DURATION).clamp(0.0, 1.0);
         // It closes in slowly at first and then faster and faster, but rises right away, so
         // it's above the castle's wall by the time it gets there.
@@ -98,7 +99,7 @@ impl Swirling {
         let around = Quat::from_rotation_y(SWIRL_ANGLE * closing_in);
         let along_ground = around * self.from.with_y(0.0) * (1.0 - closing_in);
         let lift = SWIRL_LIFT * (progress * std::f32::consts::PI).sin();
-        along_ground.with_y(self.from.y.lerp(CASTLE_HEIGHT, rising) + lift)
+        along_ground.with_y(self.from.y.lerp(top, rising) + lift)
     }
 }
 
@@ -222,10 +223,11 @@ fn swirl_souls(
     mut owned: ResMut<Souls>,
     mut souls: Query<(Entity, &mut Transform, &mut Swirling)>,
     mut arrived: MessageWriter<SoulArrived>,
+    tier: Res<CurrentTier>,
 ) {
     for (soul, mut transform, mut swirling) in &mut souls {
         swirling.elapsed += time.delta_secs();
-        transform.translation = swirling.position();
+        transform.translation = swirling.position(tier.definition().top);
         if swirling.elapsed >= SWIRL_DURATION {
             commands.entity(soul).despawn();
             owned.0 += SOUL_VALUE;
@@ -493,22 +495,26 @@ mod tests {
 
     #[test]
     fn souls_arrive_in_time_from_anywhere_and_never_pass_through_the_wall() {
-        use crate::castle::CASTLE_RADIUS;
-        // From right at the wall to the far edge of the plain.
-        for distance in [CASTLE_RADIUS + 0.4, 10.0, 60.0] {
-            let mut swirling = Swirling::new(Vec3::X * distance, 0.0);
-            assert_eq!(swirling.position(), Vec3::X * distance);
-            for step in 0..=100 {
-                swirling.elapsed = SWIRL_DURATION * step as f32 / 100.0;
-                let position = swirling.position();
-                assert!(
-                    position.with_y(0.0).length() >= CASTLE_RADIUS
-                        || position.y > CASTLE_HEIGHT - 1e-3,
-                    "{distance}: inside the castle at {position}"
-                );
-                if step == 100 {
-                    let top = Vec3::Y * CASTLE_HEIGHT;
-                    assert!(position.abs_diff_eq(top, 1e-3), "{position}");
+        for tier in crate::tiers::Tier::ALL.map(crate::tiers::Tier::definition) {
+            // From right at the wall to the far edge of the plain.
+            for distance in [tier.radius + 0.4, 10.0, 60.0] {
+                let mut swirling = Swirling::new(Vec3::X * distance, 0.0);
+                assert_eq!(swirling.position(tier.top), Vec3::X * distance);
+                for step in 0..=100 {
+                    swirling.elapsed = SWIRL_DURATION * step as f32 / 100.0;
+                    let position = swirling.position(tier.top);
+                    // Where archers stand, there's a building underneath.
+                    let on_the_ground = position.with_y(0.0).length();
+                    if on_the_ground < tier.patrol_radius {
+                        assert!(
+                            position.y > tier.top - 1e-3,
+                            "{} from {distance}: inside at {position}",
+                            tier.name
+                        );
+                    }
+                    if step == 100 {
+                        assert!(position.abs_diff_eq(Vec3::Y * tier.top, 1e-3), "{position}");
+                    }
                 }
             }
         }

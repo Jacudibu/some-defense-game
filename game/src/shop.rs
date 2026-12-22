@@ -23,6 +23,7 @@ use crate::{
     random::GameRng,
     skeleton_archers::random_skeleton_archer,
     souls::Souls,
+    tiers::CurrentTier,
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -98,6 +99,8 @@ pub enum ShopItem {
     Upgrade(Upgrade),
     /// Heals the castle. It can't be bought while the castle is at full health.
     Repair,
+    /// Moves the castle up to its next tier. Its price comes from that tier.
+    NextTier,
 }
 
 impl From<UnitKind> for ShopItem {
@@ -119,6 +122,7 @@ impl ShopItem {
             ShopItem::Unit(kind) => kind.base_price(),
             ShopItem::Upgrade(upgrade) => upgrade.base_price(),
             ShopItem::Repair => REPAIR_BASE_PRICE,
+            ShopItem::NextTier => 0,
         }
     }
 }
@@ -148,6 +152,14 @@ impl Purchases {
     pub fn price(&self, item: impl Into<ShopItem>) -> u32 {
         let item = item.into();
         price(item, self.bought(item))
+    }
+}
+
+/// What `item` costs right now, or `None` if there's nothing left to buy.
+fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Option<u32> {
+    match item {
+        ShopItem::NextTier => tier.0.next().map(|next| next.definition().price),
+        _ => Some(purchases.price(item)),
     }
 }
 
@@ -220,30 +232,38 @@ fn buy(
     mut rng: ResMut<GameRng>,
     castles: Query<&CastleHealth>,
     mut bought: MessageWriter<Bought>,
+    mut tier: ResMut<CurrentTier>,
 ) {
     let castle_repairable = can_repair(&castles);
     for Purchase(item) in requests.read().copied() {
-        let price = purchases.price(item);
+        let Some(price) = current_price(item, &purchases, *tier) else {
+            continue;
+        };
         if souls.0 < price || (item == ShopItem::Repair && !castle_repairable) {
             continue;
         }
         souls.0 -= price;
         *purchases.0.entry(item).or_default() += 1;
         bought.write(Bought(item));
+        if item == ShopItem::NextTier
+            && let Some(next) = tier.0.next()
+        {
+            tier.0 = next;
+        }
         let ShopItem::Unit(kind) = item else {
             continue;
         };
         match kind {
             UnitKind::DeathKnight => {
                 let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(death_knight(gate_position(gate)));
+                commands.spawn(death_knight(gate_position(gate, tier.definition())));
             }
             UnitKind::SkeletonArcher => {
-                commands.spawn(random_skeleton_archer(&mut rng));
+                commands.spawn(random_skeleton_archer(&mut rng, tier.definition()));
             }
             UnitKind::Ghost => {
                 let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(ghost(gate_position(gate)));
+                commands.spawn(ghost(gate_position(gate, tier.definition())));
             }
         }
     }
@@ -275,7 +295,8 @@ fn spawn_shop(mut commands: Commands) {
                     UpgradeOwner::Castle => Some(ShopItem::Repair),
                     UpgradeOwner::Unit(kind) => Some(ShopItem::Unit(kind)),
                 };
-                let items: Vec<ShopItem> = upgrades.chain(bottom).collect();
+                let top = (owner == UpgradeOwner::Castle).then_some(ShopItem::NextTier);
+                let items: Vec<ShopItem> = top.into_iter().chain(upgrades).chain(bottom).collect();
                 let name = owner.name();
                 shop.spawn((
                     Name::new(format!("{name} column")),
@@ -317,17 +338,23 @@ fn button_name(item: ShopItem) -> String {
         ShopItem::Unit(kind) => kind.name().to_string(),
         ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.owner().name(), upgrade.name()),
         ShopItem::Repair => "Castle repair".to_string(),
+        ShopItem::NextTier => "Next tier".to_string(),
     }
 }
 
-/// What a button says, for an item that costs `price` and was bought `bought` times.
-fn button_label(item: ShopItem, bought: u32, price: u32) -> String {
+/// What a button says, for an item that costs `price` and was bought `bought` times, while
+/// the castle has the given `tier`.
+fn button_label(item: ShopItem, bought: u32, price: u32, tier: CurrentTier) -> String {
     match item {
         ShopItem::Unit(kind) => format!("[{}] {}: {} souls", kind.key_label(), kind.name(), price),
         ShopItem::Upgrade(upgrade) => {
             format!("{} lv. {}: {} souls", upgrade.name(), bought + 1, price)
         }
         ShopItem::Repair => format!("Repair +{}: {} souls", crate::castle::REPAIR_AMOUNT, price),
+        ShopItem::NextTier => {
+            let name = tier.0.next().map_or("", |next| next.definition().name);
+            format!("{name}: {price} souls")
+        }
     }
 }
 
@@ -337,7 +364,8 @@ fn can_repair(castles: &Query<&CastleHealth>) -> bool {
 }
 
 /// Shows each button's current price, and disables the buttons the player can't afford, and
-/// the repair button while the castle is at full health.
+/// the repair button while the castle is at full health. The button for the next tier
+/// disappears after the last one.
 fn update_shop_buttons(
     mut commands: Commands,
     souls: Res<Souls>,
@@ -347,19 +375,29 @@ fn update_shop_buttons(
         &ShopButton,
         &Children,
         &mut BackgroundColor,
+        &mut Node,
         Has<InteractionDisabled>,
     )>,
     mut texts: Query<(&mut Text, &mut TextColor)>,
     castles: Query<&CastleHealth>,
     changed_castles: Query<(), Changed<CastleHealth>>,
+    tier: Res<CurrentTier>,
 ) {
-    if !souls.is_changed() && !purchases.is_changed() && changed_castles.is_empty() {
+    let changed = souls.is_changed()
+        || purchases.is_changed()
+        || tier.is_changed()
+        || !changed_castles.is_empty();
+    if !changed {
         return;
     }
     let castle_repairable = can_repair(&castles);
-    for (button, shop_button, children, mut background, disabled) in &mut buttons {
+    for (button, shop_button, children, mut background, mut node, disabled) in &mut buttons {
         let item = shop_button.0;
-        let price = purchases.price(item);
+        let Some(price) = current_price(item, &purchases, *tier) else {
+            node.display = Display::None;
+            continue;
+        };
+        node.display = Display::Flex;
         let affordable = souls.0 >= price && (item != ShopItem::Repair || castle_repairable);
 
         if affordable && disabled {
@@ -375,7 +413,7 @@ fn update_shop_buttons(
 
         for child in children.iter() {
             if let Ok((mut text, mut color)) = texts.get_mut(child) {
-                text.0 = button_label(item, purchases.bought(item), price);
+                text.0 = button_label(item, purchases.bought(item), price, *tier);
                 color.0 = if affordable {
                     TEXT_COLOR
                 } else {
@@ -391,7 +429,7 @@ mod tests {
     use super::*;
     use crate::{
         death_knights::DeathKnight, game_over::GameOverPlugin, skeleton_archers::SkeletonArcher,
-        souls::SoulsPlugin, waves::WavesPlugin,
+        souls::SoulsPlugin, tiers::Tier, waves::WavesPlugin,
     };
 
     fn app() -> App {
@@ -606,7 +644,7 @@ mod tests {
     fn spawn_castle_with_health(app: &mut App, current: f32) {
         app.world_mut().spawn(CastleHealth {
             current,
-            max: crate::castle::CASTLE_MAX_HEALTH,
+            max: crate::tiers::CASTLE.health,
         });
     }
 
@@ -633,7 +671,7 @@ mod tests {
     #[test]
     fn a_castle_at_full_health_cant_be_repaired() {
         let mut app = app();
-        spawn_castle_with_health(&mut app, crate::castle::CASTLE_MAX_HEALTH);
+        spawn_castle_with_health(&mut app, crate::tiers::CASTLE.health);
         set_souls(&mut app, 100);
         app.update();
         assert!(
@@ -644,5 +682,40 @@ mod tests {
         request(&mut app, ShopItem::Repair);
 
         assert_eq!(souls(&app), 100, "no souls spent");
+    }
+
+    #[test]
+    fn each_tier_can_be_bought_once_until_the_last() {
+        let mut app = app();
+        set_souls(&mut app, 10_000);
+        app.update();
+        for tier in &Tier::ALL[1..] {
+            let before = souls(&app);
+            let (text, disabled) = button_text(&mut app, ShopItem::NextTier);
+            let definition = tier.definition();
+            assert_eq!(
+                text,
+                format!("{}: {} souls", definition.name, definition.price)
+            );
+            assert!(!disabled);
+
+            request(&mut app, ShopItem::NextTier);
+            app.update();
+
+            assert_eq!(app.world().resource::<CurrentTier>().0, *tier);
+            assert_eq!(souls(&app), before - definition.price);
+        }
+
+        let before = souls(&app);
+        request(&mut app, ShopItem::NextTier);
+        app.update();
+        assert_eq!(souls(&app), before, "nothing left to buy");
+        let hidden = app
+            .world_mut()
+            .query::<(&ShopButton, &Node)>()
+            .iter(app.world())
+            .find(|(button, _)| button.0 == ShopItem::NextTier)
+            .map(|(_, node)| node.display);
+        assert_eq!(hidden, Some(Display::None));
     }
 }

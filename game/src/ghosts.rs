@@ -18,12 +18,13 @@ use bevy::prelude::*;
 use crate::{
     GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
-    castle::{CASTLE_RADIUS, direction_around_castle},
+    castle::direction_around_castle,
     collision::{Collider, Side},
     configure_game_systems,
     movement::Velocity,
     shop::Purchases,
     souls::{Bouncing, SOUL_RADIUS, Soul, pick_up_souls, released_soul},
+    tiers::{CurrentTier, TierDefinition},
     upgrades::{Upgrade, level, speed_factor},
 };
 
@@ -113,8 +114,8 @@ impl Plugin for GhostsPlugin {
 }
 
 /// Whether a ghost at `position` stands at the castle wall.
-fn at_castle(position: Vec3) -> bool {
-    position.with_y(0.0).length() <= CASTLE_RADIUS + GHOST_RADIUS + UNLOAD_DISTANCE
+fn at_castle(position: Vec3, tier: &TierDefinition) -> bool {
+    position.with_y(0.0).length() <= tier.radius + GHOST_RADIUS + UNLOAD_DISTANCE
 }
 
 /// How fast ghosts move, with the current upgrades.
@@ -127,7 +128,9 @@ fn steer_ghosts(
     mut ghosts: Query<(&Transform, &mut Velocity, &mut Ghost)>,
     souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
     purchases: Option<Res<Purchases>>,
+    tier: Res<CurrentTier>,
 ) {
+    let tier = tier.definition();
     let speed = ghost_speed(purchases.as_deref());
     // Souls that were picked up by someone else are gone, so their ghosts look again.
     // Full ghosts, such as ones that filled up on souls they walked over, give up their
@@ -163,13 +166,13 @@ fn steer_ghosts(
         let destination = match ghost.target {
             Some(soul) => souls.get(soul).ok().map(|(_, soul)| soul.translation),
             // Full, or nothing left to collect: back to the nearest point of the wall.
-            None if !at_castle(position) => {
-                Some(position.normalize_or(Vec3::Z) * (CASTLE_RADIUS + GHOST_RADIUS))
+            None if !at_castle(position, tier) => {
+                Some(position.normalize_or(Vec3::Z) * (tier.radius + GHOST_RADIUS))
             }
             None => None,
         };
         velocity.0 = destination.map_or(Vec3::ZERO, |destination| {
-            direction_around_castle(position, destination, GHOST_RADIUS) * speed
+            direction_around_castle(position, destination, GHOST_RADIUS, tier) * speed
         });
     }
 }
@@ -218,10 +221,15 @@ fn collect_souls(
 
 /// Ghosts at the castle release what they carry, unless they're still collecting. The souls
 /// swirl the rest of the way on their own, one after another.
-fn unload_at_castle(mut commands: Commands, mut ghosts: Query<(&Transform, &mut Ghost)>) {
+fn unload_at_castle(
+    mut commands: Commands,
+    mut ghosts: Query<(&Transform, &mut Ghost)>,
+    tier: Res<CurrentTier>,
+) {
     for (transform, mut ghost) in &mut ghosts {
         let collecting = ghost.target.is_some() && !ghost.is_full();
-        if ghost.carrying == 0 || collecting || !at_castle(transform.translation) {
+        if ghost.carrying == 0 || collecting || !at_castle(transform.translation, tier.definition())
+        {
             continue;
         }
         for index in 0..ghost.carrying {
@@ -242,13 +250,17 @@ mod tests {
         movement::MovementPlugin,
         random::GameRng,
         souls::{SOUL_VALUE, Souls, SoulsPlugin, soul},
+        tiers::{CASTLE, StartingTier, Tier},
     };
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
+    const CASTLE_RADIUS: f32 = CASTLE.radius;
+
     fn app() -> App {
         let mut app = App::new();
         app.insert_resource(GameRng::seeded(4))
+            .insert_resource(StartingTier(Tier::Castle))
             .add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
@@ -312,7 +324,7 @@ mod tests {
         run_until(&mut app, |app| carrying(app, ghost) == 0);
         assert_eq!(owned(&app), 0, "nothing counts before the souls arrive");
         let position = app.world().get::<Transform>(ghost).unwrap().translation;
-        assert!(at_castle(position));
+        assert!(at_castle(position, &CASTLE));
 
         run_until(&mut app, |app| owned(app) == 3 * SOUL_VALUE);
         // It can collect again.

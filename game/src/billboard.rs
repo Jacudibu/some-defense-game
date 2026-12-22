@@ -537,7 +537,7 @@ mod tests {
     fn units_in_front_of_the_castle_stay_outside_its_wall() {
         let mut app = app();
         // Pressed against the wall on the side facing the camera.
-        let radius = crate::castle::CASTLE_RADIUS;
+        let radius = crate::tiers::CASTLE.radius;
         let unit = app
             .world_mut()
             .spawn((
