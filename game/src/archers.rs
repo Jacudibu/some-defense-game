@@ -3,7 +3,8 @@
 //! Archers stand on top of the castle wall and walk along it. Whenever their bow is ready and
 //! a monster is in range, they shoot an arrow in an arc, aimed at where the monster will be
 //! when the arrow comes down. Arrows only hit what they pass through on the way down
-//! (see ADR 0002), and disappear when they reach the ground.
+//! (see ADR 0002). Arrows that miss stick in the ground for a while, leaning back the way
+//! they came, and no longer hit anything.
 
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use rand::RngExt;
 
 use crate::{
     GameSystems, RunScoped,
-    billboard::UnitAppearance,
+    billboard::{Lean, UnitAppearance},
     castle::{CASTLE_HEIGHT, CASTLE_RADIUS},
     collision::{Collider, Side},
     combat::{Damage, KnockbackPower, Projectile},
@@ -51,6 +52,8 @@ pub const ARROW_FLIGHT_TIME: Duration = Duration::from_millis(900);
 pub const ARROW_GRAVITY: f32 = 20.0;
 pub const ARROW_RADIUS: f32 = 0.15;
 pub const ARROW_HEIGHT: f32 = 0.15;
+/// How long a missed arrow stays stuck in the ground.
+pub const STUCK_ARROW_LIFETIME: Duration = Duration::from_secs(4);
 const ARROW_COLOR: Color = Color::srgb(0.90, 0.88, 0.80);
 /// Arrows leave the bow this high above the archer's feet.
 const BOW_HEIGHT: f32 = 1.0;
@@ -77,9 +80,13 @@ impl Reload {
     }
 }
 
-/// Marks an arrow in flight.
+/// Marks an arrow, in flight or stuck in the ground.
 #[derive(Component, Debug, Default)]
 pub struct Arrow;
+
+/// Marks an arrow stuck in the ground, and counts down until it disappears.
+#[derive(Component, Debug)]
+pub struct StuckArrow(pub Timer);
 
 /// Where on the wall an archer at `angle` stands.
 pub fn wall_position(angle: f32) -> Vec3 {
@@ -159,7 +166,8 @@ impl Plugin for ArchersPlugin {
                 apply_half_gravity
                     .after(GameSystems::Move)
                     .before(GameSystems::DetectCollisions),
-                remove_grounded_arrows.after(GameSystems::ResolveCollisions),
+                stick_landed_arrows.after(GameSystems::ResolveCollisions),
+                remove_old_stuck_arrows.in_set(GameSystems::Feedback),
             ),
         );
     }
@@ -224,12 +232,34 @@ fn apply_half_gravity(time: Res<Time>, mut arrows: Query<&mut Velocity, With<Arr
     }
 }
 
-fn remove_grounded_arrows(
+/// Stops arrows that reach the ground where they land. They lean back the way they came, so
+/// they look stuck in the ground, and they no longer collide with anything.
+fn stick_landed_arrows(
     mut commands: Commands,
-    arrows: Query<(Entity, &Transform), With<Arrow>>,
+    mut arrows: Query<(Entity, &mut Transform, &Velocity), (With<Arrow>, Without<StuckArrow>)>,
 ) {
-    for (arrow, transform) in &arrows {
-        if transform.translation.y <= 0.0 {
+    for (arrow, mut transform, velocity) in &mut arrows {
+        if transform.translation.y > 0.0 {
+            continue;
+        }
+        transform.translation.y = 0.0;
+        commands
+            .entity(arrow)
+            .remove::<(Velocity, Collider, Side, Projectile)>()
+            .insert((
+                Lean(-velocity.0),
+                StuckArrow(Timer::new(STUCK_ARROW_LIFETIME, TimerMode::Once)),
+            ));
+    }
+}
+
+fn remove_old_stuck_arrows(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut arrows: Query<(Entity, &mut StuckArrow)>,
+) {
+    for (arrow, mut stuck) in &mut arrows {
+        if stuck.0.tick(time.delta()).is_finished() {
             commands.entity(arrow).despawn();
         }
     }
@@ -431,9 +461,7 @@ mod tests {
         assert!(app.world().get_entity(arrow).is_ok());
     }
 
-    #[test]
-    fn arrows_that_reach_the_ground_disappear() {
-        let mut app = app();
+    fn landed_arrow(app: &mut App) -> Entity {
         app.add_plugins(MovementPlugin);
         let arrow = app
             .world_mut()
@@ -443,8 +471,52 @@ mod tests {
                 ARROW_DAMAGE,
             ))
             .id();
+        run_for(app, Duration::from_millis(300));
+        arrow
+    }
 
-        run_for(&mut app, Duration::from_millis(300));
+    #[test]
+    fn missed_arrows_stick_where_they_land() {
+        let mut app = app();
+        let arrow = landed_arrow(&mut app);
+        let landed = app.world().get::<Transform>(arrow).unwrap().translation;
+
+        run_for(&mut app, Duration::from_secs(1));
+
+        let position = app.world().get::<Transform>(arrow).unwrap().translation;
+        assert_eq!(position, landed);
+        assert_eq!(position.y, 0.0);
+        assert!(app.world().get::<StuckArrow>(arrow).is_some());
+        let lean = app.world().get::<Lean>(arrow).unwrap().0;
+        assert!(
+            lean.x < 0.0 && lean.y > 0.0,
+            "leans back the way it came: {lean}"
+        );
+    }
+
+    #[test]
+    fn stuck_arrows_dont_hit_monsters() {
+        let mut app = app();
+        app.add_plugins((CollisionPlugin, CombatPlugin));
+        let arrow = landed_arrow(&mut app);
+        let position = app.world().get::<Transform>(arrow).unwrap().translation;
+        let monster = spawn_monster(&mut app, position);
+
+        run_for(&mut app, Duration::from_millis(200));
+
+        assert_eq!(
+            app.world().get::<Health>(monster).unwrap().0,
+            MONSTER_HEALTH
+        );
+        assert!(app.world().get_entity(arrow).is_ok());
+    }
+
+    #[test]
+    fn stuck_arrows_disappear_after_a_while() {
+        let mut app = app();
+        let arrow = landed_arrow(&mut app);
+
+        run_for(&mut app, STUCK_ARROW_LIFETIME + Duration::from_millis(100));
 
         assert!(app.world().get_entity(arrow).is_err());
     }

@@ -11,7 +11,8 @@
 //! loaded with nearest filtering to stay crisp. If a sprite can't be loaded, its units fall
 //! back to their color.
 //!
-//! Adding [`HitFlash`] to a unit makes its billboard flash white for a moment.
+//! Adding [`HitFlash`] to a unit makes its billboard flash white for a moment, and
+//! [`Lean`] tilts its billboard toward a direction, such as an arrow stuck in the ground.
 
 use std::collections::HashMap;
 
@@ -40,6 +41,11 @@ pub struct UnitAppearance {
     /// Radius of the shadow on the ground, in world units.
     pub shadow_radius: f32,
 }
+
+/// Tilts a unit's billboard so that its top points along this direction in the world, as
+/// seen on screen. The billboard still faces the camera and turns around its bottom edge.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Lean(pub Vec3);
 
 /// The camera-facing quad of a unit. It's a child of the unit entity.
 #[derive(Component)]
@@ -257,14 +263,30 @@ fn spawn_visuals(
 /// so the billboard's local rotation is its rotation in the world.
 fn face_camera(
     camera: Query<&Transform, (With<MainCamera>, Without<Billboard>)>,
-    mut billboards: Query<&mut Transform, With<Billboard>>,
+    mut billboards: Query<(&mut Transform, &ChildOf), With<Billboard>>,
+    leans: Query<&Lean>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
-    for mut transform in &mut billboards {
-        transform.rotation = camera.rotation;
+    for (mut transform, child_of) in &mut billboards {
+        let lean = leans.get(child_of.parent()).map_or(Quat::IDENTITY, |lean| {
+            lean_rotation(camera.rotation, lean.0)
+        });
+        transform.rotation = camera.rotation * lean;
     }
+}
+
+/// The turn within the screen that points a billboard's top along `direction`, for a camera
+/// with rotation `camera`.
+fn lean_rotation(camera: Quat, direction: Vec3) -> Quat {
+    let on_screen = (camera.inverse() * direction).truncate();
+    if on_screen.length_squared() < 1e-8 {
+        return Quat::IDENTITY;
+    }
+    // Turning by `angle` around the screen's Z axis takes the billboard's top, (0, 1), to
+    // (-sin angle, cos angle).
+    Quat::from_rotation_z((-on_screen.x).atan2(on_screen.y))
 }
 
 /// Shows the flash material on flashing units, and their own color again once the flash ends.
@@ -595,5 +617,30 @@ mod tests {
         let flashing = material(&app, unit);
         assert_eq!(flashing.base_color_texture, sprite);
         assert_eq!(flashing.base_color, Color::from(SPRITE_FLASH_TINT));
+    }
+
+    #[test]
+    fn leaning_billboards_point_their_top_along_the_direction_on_screen() {
+        let mut app = app();
+        let unit = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                appearance(Color::WHITE),
+                Lean(Vec3::NEG_X),
+            ))
+            .id();
+        app.update();
+        app.update();
+
+        let children = app.world().get::<Children>(unit).unwrap().to_vec();
+        let billboard = children
+            .into_iter()
+            .find(|&c| app.world().get::<Billboard>(c).is_some())
+            .unwrap();
+        let rotation = app.world().get::<Transform>(billboard).unwrap().rotation;
+        // The camera looks north, so leaning west points the top to the left of the screen.
+        let top = rotation * Vec3::Y;
+        assert!(top.abs_diff_eq(Vec3::NEG_X, 1e-4), "{top}");
     }
 }
