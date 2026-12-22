@@ -35,9 +35,9 @@ pub const GHOUL_DAMAGE_PER_LEVEL: f32 = 1.0;
 /// How far a ghoul pushes monsters, in world units.
 pub const GHOUL_KNOCKBACK: f32 = 2.5;
 pub const GHOUL_RECOVERY: Duration = Duration::from_millis(600);
-/// Monsters closer than this to a ghoul get charged.
-pub const GHOUL_SIGHT: f32 = 12.0;
-/// Wandering ghouls stay at least this far away from the castle's wall.
+/// Roaming units charge monsters closer than this.
+pub const SIGHT: f32 = 12.0;
+/// Wandering units stay at least this far away from the castle's wall.
 pub const WANDER_CLEARANCE: f32 = 2.0;
 /// The farthest they wander from the center of the castle.
 pub const WANDER_MAX_DISTANCE: f32 = 16.0;
@@ -45,7 +45,7 @@ pub const WANDER_MAX_DISTANCE: f32 = 16.0;
 /// the one facing the camera.
 pub const GATE_COUNT: usize = 4;
 const GHOUL_COLOR: Color = Color::srgb(0.25, 0.45, 0.95);
-/// How close a wandering ghoul has to get to its destination before it picks a new one.
+/// How close a wandering unit has to get to its destination before it picks a new one.
 const ARRIVAL_DISTANCE: f32 = 0.5;
 
 /// Marks a ghoul.
@@ -53,10 +53,60 @@ const ARRIVAL_DISTANCE: f32 = 0.5;
 #[require(Wander)]
 pub struct Ghoul;
 
-/// Where a ghoul walks when there's no monster in sight. `None` means it needs a new
-/// destination.
+/// Where a unit that roams around the castle walks when there's no monster in sight. `None`
+/// means it needs a new destination.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Wander(pub Option<Vec3>);
+
+/// How a kind of unit roams around the castle, with its current speeds.
+#[derive(Debug, Clone, Copy)]
+pub struct Roamer {
+    pub radius: f32,
+    /// Speed when charging a monster, in world units per second.
+    pub speed: f32,
+    pub wander_speed: f32,
+}
+
+impl Roamer {
+    /// The velocity of a unit at `position`: toward the nearest monster in sight, or
+    /// wandering if there's none.
+    pub fn steer<'a>(
+        &self,
+        position: Vec3,
+        wander: &mut Wander,
+        monsters: impl Iterator<Item = &'a Transform>,
+        tier: &TierDefinition,
+        rng: &mut GameRng,
+    ) -> Vec3 {
+        let position = position.with_y(0.0);
+        let nearest = monsters
+            .map(|monster| monster.translation.with_y(0.0))
+            .filter(|monster| monster.distance_squared(position) < SIGHT * SIGHT)
+            .min_by(|a, b| {
+                a.distance_squared(position)
+                    .total_cmp(&b.distance_squared(position))
+            });
+
+        if let Some(monster) = nearest {
+            // Charging resets wandering, so the unit picks a fresh spot nearby afterwards.
+            wander.0 = None;
+            return direction_around_castle(position, monster, self.radius, tier) * self.speed;
+        }
+
+        let destination = match wander.0 {
+            Some(destination) if destination.distance(position) > ARRIVAL_DISTANCE => destination,
+            _ => {
+                let angle = rng.random_range(0.0..std::f32::consts::TAU);
+                let distance =
+                    rng.random_range(tier.radius + WANDER_CLEARANCE..WANDER_MAX_DISTANCE);
+                let destination = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
+                wander.0 = Some(destination);
+                destination
+            }
+        };
+        direction_around_castle(position, destination, self.radius, tier) * self.wander_speed
+    }
+}
 
 /// Where gate number `index` is: just outside the wall of the given tier. Indices
 /// wrap around.
@@ -119,42 +169,19 @@ fn steer_ghouls(
     monsters: Query<&Transform, With<Monster>>,
 ) {
     let speed_up = ghoul_speed_factor(purchases.as_deref());
-    let tier = tier.definition();
-    let wander_distances = tier.radius + WANDER_CLEARANCE..WANDER_MAX_DISTANCE;
+    let roamer = Roamer {
+        radius: GHOUL_RADIUS,
+        speed: GHOUL_SPEED * speed_up,
+        wander_speed: GHOUL_WANDER_SPEED * speed_up,
+    };
     for (transform, mut velocity, mut wander) in &mut ghouls {
-        let position = transform.translation.with_y(0.0);
-        let nearest = monsters
-            .iter()
-            .map(|monster| monster.translation.with_y(0.0))
-            .filter(|monster| monster.distance_squared(position) < GHOUL_SIGHT * GHOUL_SIGHT)
-            .min_by(|a, b| {
-                a.distance_squared(position)
-                    .total_cmp(&b.distance_squared(position))
-            });
-
-        if let Some(monster) = nearest {
-            // Charging resets wandering, so the ghoul picks a fresh spot nearby
-            // afterwards.
-            wander.0 = None;
-            velocity.0 = direction_around_castle(position, monster, GHOUL_RADIUS, tier)
-                * GHOUL_SPEED
-                * speed_up;
-            continue;
-        }
-
-        let destination = match wander.0 {
-            Some(destination) if destination.distance(position) > ARRIVAL_DISTANCE => destination,
-            _ => {
-                let angle = rng.random_range(0.0..std::f32::consts::TAU);
-                let distance = rng.random_range(wander_distances.clone());
-                let destination = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-                wander.0 = Some(destination);
-                destination
-            }
-        };
-        velocity.0 = direction_around_castle(position, destination, GHOUL_RADIUS, tier)
-            * GHOUL_WANDER_SPEED
-            * speed_up;
+        velocity.0 = roamer.steer(
+            transform.translation,
+            &mut wander,
+            monsters.iter(),
+            tier.definition(),
+            &mut rng,
+        );
     }
 }
 

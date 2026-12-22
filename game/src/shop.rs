@@ -23,6 +23,7 @@ use crate::{
     GameState, GameSystems,
     castle::CastleHealth,
     configure_game_systems,
+    death_knights::death_knight,
     ghosts::ghost,
     ghouls::{GATE_COUNT, gate_position, ghoul},
     random::GameRng,
@@ -38,7 +39,7 @@ pub const PRICE_GROWTH: f32 = 1.3;
 
 /// Small enough that all columns fit side by side in the default window, even with
 /// three-digit prices.
-const BUTTON_FONT_SIZE: f32 = 14.0;
+const BUTTON_FONT_SIZE: f32 = 13.0;
 const BUTTON_COLOR: Color = Color::srgb(0.20, 0.20, 0.25);
 const DISABLED_BUTTON_COLOR: Color = Color::srgb(0.12, 0.12, 0.12);
 const TEXT_COLOR: Color = Color::srgb(0.92, 0.92, 0.92);
@@ -50,16 +51,23 @@ pub enum UnitKind {
     Ghoul,
     SkeletonArcher,
     Ghost,
+    DeathKnight,
 }
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 3] = [UnitKind::Ghoul, UnitKind::SkeletonArcher, UnitKind::Ghost];
+    pub const ALL: [UnitKind; 4] = [
+        UnitKind::Ghoul,
+        UnitKind::SkeletonArcher,
+        UnitKind::Ghost,
+        UnitKind::DeathKnight,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             UnitKind::Ghoul => "Ghoul",
             UnitKind::SkeletonArcher => "Skeleton archer",
             UnitKind::Ghost => "Ghost",
+            UnitKind::DeathKnight => "Death knight",
         }
     }
 
@@ -78,6 +86,10 @@ impl UnitKind {
                 "Can't fight, can't lift, can't open doors. But very good at collecting what \
                  others leave behind."
             }
+            UnitKind::DeathKnight => {
+                "Sworn to serve you for all eternity. Would prefer not to share a table with \
+                 the ghouls."
+            }
         }
     }
 
@@ -87,6 +99,7 @@ impl UnitKind {
             UnitKind::Ghoul => 3,
             UnitKind::SkeletonArcher => 5,
             UnitKind::Ghost => 6,
+            UnitKind::DeathKnight => 40,
         }
     }
 
@@ -95,6 +108,7 @@ impl UnitKind {
         match self {
             UnitKind::Ghoul | UnitKind::Ghost => Tier::RitualCircle,
             UnitKind::SkeletonArcher => Tier::FortifiedCircle,
+            UnitKind::DeathKnight => Tier::Castle,
         }
     }
 
@@ -104,6 +118,7 @@ impl UnitKind {
             UnitKind::Ghoul => KeyCode::Digit1,
             UnitKind::SkeletonArcher => KeyCode::Digit2,
             UnitKind::Ghost => KeyCode::Digit3,
+            UnitKind::DeathKnight => KeyCode::Digit4,
         }
     }
 
@@ -112,6 +127,7 @@ impl UnitKind {
             UnitKind::Ghoul => "1",
             UnitKind::SkeletonArcher => "2",
             UnitKind::Ghost => "3",
+            UnitKind::DeathKnight => "4",
         }
     }
 }
@@ -365,6 +381,10 @@ fn buy(
                 let gate = rng.random_range(0..GATE_COUNT);
                 commands.spawn(ghost(gate_position(gate, tier.definition())));
             }
+            UnitKind::DeathKnight => {
+                let gate = rng.random_range(0..GATE_COUNT);
+                commands.spawn(death_knight(gate_position(gate, tier.definition())));
+            }
         }
     }
 }
@@ -379,7 +399,7 @@ fn spawn_shop(mut commands: Commands) {
                 width: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::End,
-                column_gap: Val::Px(8.0),
+                column_gap: Val::Px(5.0),
                 ..default()
             },
         ))
@@ -417,7 +437,7 @@ fn spawn_shop(mut commands: Commands) {
                                 Button,
                                 ShopButton(item),
                                 Node {
-                                    padding: UiRect::axes(Val::Px(10.0), Val::Px(10.0)),
+                                    padding: UiRect::axes(Val::Px(8.0), Val::Px(9.0)),
                                     border_radius: BorderRadius::all(Val::Px(6.0)),
                                     justify_content: JustifyContent::Center,
                                     ..default()
@@ -469,7 +489,11 @@ fn button_label(item: ShopItem, purchases: &Purchases, cost: &str, tier: Current
             next.map_or("", |next| next.definition().name).to_string()
         }
     };
-    format!("{name}: {cost}")
+    // Units have the longest names, so what they cost goes on a second line.
+    match item {
+        ShopItem::Unit(_) => format!("{name}\n{}", cost.replace('\n', " ")),
+        _ => format!("{name}: {cost}"),
+    }
 }
 
 /// Whether the castle is damaged, so a repair would help.
@@ -548,6 +572,7 @@ fn update_shop_buttons(
 mod tests {
     use super::*;
     use crate::{
+        death_knights::DeathKnight,
         game_over::GameOverPlugin,
         ghouls::Ghoul,
         monster_kinds::MonsterKind,
@@ -643,17 +668,18 @@ mod tests {
     #[test]
     fn buying_deducts_souls_spawns_the_unit_and_raises_its_price() {
         let mut app = app();
-        set_souls(&mut app, 100);
+        set_souls(&mut app, 1000);
 
         for kind in UnitKind::ALL {
             request(&mut app, kind);
         }
 
         let spent: u32 = UnitKind::ALL.iter().map(|kind| kind.base_price()).sum();
-        assert_eq!(souls(&app), 100 - spent);
+        assert_eq!(souls(&app), 1000 - spent);
         assert_eq!(count::<With<Ghoul>>(&mut app), 1);
         assert_eq!(count::<With<SkeletonArcher>>(&mut app), 1);
         assert_eq!(count::<With<crate::ghosts::Ghost>>(&mut app), 1);
+        assert_eq!(count::<With<DeathKnight>>(&mut app), 1);
         let purchases = app.world().resource::<Purchases>();
         assert_eq!(purchases.price(UnitKind::Ghoul), price(UnitKind::Ghoul, 1));
         assert!(purchases.price(UnitKind::Ghoul) > UnitKind::Ghoul.base_price());
@@ -694,7 +720,7 @@ mod tests {
         set_souls(&mut app, 0);
         app.update();
         let (text, disabled) = button_text(&mut app, UnitKind::Ghoul);
-        assert_eq!(text, "[1] Ghoul: 3 souls");
+        assert_eq!(text, "[1] Ghoul\n3 souls");
         assert!(disabled);
 
         set_souls(&mut app, UnitKind::Ghoul.base_price());
@@ -862,10 +888,14 @@ mod tests {
         let mut app = app_at(Tier::RitualCircle);
         set_souls(&mut app, 1000);
         app.update();
-        let locked: [(ShopItem, &str); 3] = [
+        let locked: [(ShopItem, &str); 4] = [
+            (
+                UnitKind::DeathKnight.into(),
+                "[4] Death knight\nneeds Castle",
+            ),
             (
                 UnitKind::SkeletonArcher.into(),
-                "[2] Skeleton archer: needs\nFortified circle",
+                "[2] Skeleton archer\nneeds Fortified circle",
             ),
             (
                 Upgrade::SkeletonArcherDamage.into(),
@@ -952,7 +982,7 @@ mod tests {
         app.update();
         assert_eq!(
             button_text(&mut app, UnitKind::SkeletonArcher),
-            (format!("[2] Skeleton archer 0/{spots}: 5 souls"), false)
+            (format!("[2] Skeleton archer 0/{spots}\n5 souls"), false)
         );
 
         // Even all at once.
@@ -966,7 +996,7 @@ mod tests {
         assert_eq!(
             button_text(&mut app, UnitKind::SkeletonArcher),
             (
-                format!("[2] Skeleton archer {spots}/{spots}: no room"),
+                format!("[2] Skeleton archer {spots}/{spots}\nno room"),
                 true
             )
         );

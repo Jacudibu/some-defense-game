@@ -10,7 +10,7 @@ Combat is based entirely on collisions. There are no attack animations: units fi
 ## Health
 
 - **Monsters** have HP and die when it reaches zero, leaving souls.
-- **Player units** (the dark lord, ghouls, skeleton archers, ghosts) have no HP and can't be killed. Underlings will be the exception (see [Commanders and underlings](#commanders-and-underlings)).
+- **Player units** (the dark lord, ghouls, skeleton archers, ghosts, death knights) have no HP and can't be killed. Underlings will be the exception (see [Commanders and underlings](#commanders-and-underlings)).
 - **The castle** has HP, and the run ends when it reaches zero.
 
 ## Monster kinds
@@ -41,7 +41,7 @@ Attackers, bosses first, may later get skills of their own.
 
 ## Commanders and underlings
 
-*Planned.* **Death knights** are a unit of their own, not to be confused with ghouls. An unlockable upgrade lets them raise **zombies** and lead them. Until it's bought, death knights fight alone.
+**Death knights** are a unit of their own, not to be confused with ghouls. *Planned:* an unlockable upgrade lets them raise **zombies** and lead them. Until it's bought, death knights fight alone.
 
 - **Commanders** can't be killed. They have a name, a biography and a kill count, and get the credit for their underlings' kills.
 - **Underlings** are nameless and many. They have little HP, can be killed, and are replaced automatically over time.

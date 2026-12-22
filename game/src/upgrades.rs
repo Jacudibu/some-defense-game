@@ -22,12 +22,13 @@ pub enum UpgradeOwner {
 
 impl UpgradeOwner {
     /// Every owner, in the order of the shop's columns.
-    pub const ALL: [UpgradeOwner; 5] = [
+    pub const ALL: [UpgradeOwner; 6] = [
         UpgradeOwner::Player,
         UpgradeOwner::Castle,
         UpgradeOwner::Unit(UnitKind::Ghoul),
         UpgradeOwner::Unit(UnitKind::SkeletonArcher),
         UpgradeOwner::Unit(UnitKind::Ghost),
+        UpgradeOwner::Unit(UnitKind::DeathKnight),
     ];
 
     pub fn name(self) -> &'static str {
@@ -48,6 +49,8 @@ pub enum Upgrade {
     SkeletonArcherDamage,
     GhostSpeed,
     GhostCapacity,
+    DeathKnightSpeed,
+    DeathKnightDamage,
     PlayerSpeed,
     PlayerMagnet,
     CastleHealth,
@@ -55,7 +58,7 @@ pub enum Upgrade {
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 10] = [
+    pub const ALL: [Upgrade; 12] = [
         Upgrade::PlayerSpeed,
         Upgrade::PlayerMagnet,
         Upgrade::CastleHealth,
@@ -66,6 +69,8 @@ impl Upgrade {
         Upgrade::SkeletonArcherDamage,
         Upgrade::GhostSpeed,
         Upgrade::GhostCapacity,
+        Upgrade::DeathKnightSpeed,
+        Upgrade::DeathKnightDamage,
     ];
 
     /// Who it improves.
@@ -76,6 +81,9 @@ impl Upgrade {
                 UpgradeOwner::Unit(UnitKind::SkeletonArcher)
             }
             Upgrade::GhostSpeed | Upgrade::GhostCapacity => UpgradeOwner::Unit(UnitKind::Ghost),
+            Upgrade::DeathKnightSpeed | Upgrade::DeathKnightDamage => {
+                UpgradeOwner::Unit(UnitKind::DeathKnight)
+            }
             Upgrade::PlayerSpeed | Upgrade::PlayerMagnet => UpgradeOwner::Player,
             Upgrade::CastleHealth | Upgrade::CastleThorns => UpgradeOwner::Castle,
         }
@@ -84,8 +92,13 @@ impl Upgrade {
     /// The stat it improves.
     pub fn name(self) -> &'static str {
         match self {
-            Upgrade::GhoulSpeed | Upgrade::GhostSpeed | Upgrade::PlayerSpeed => "Speed",
-            Upgrade::GhoulDamage | Upgrade::SkeletonArcherDamage => "Damage",
+            Upgrade::GhoulSpeed
+            | Upgrade::GhostSpeed
+            | Upgrade::PlayerSpeed
+            | Upgrade::DeathKnightSpeed => "Speed",
+            Upgrade::GhoulDamage | Upgrade::SkeletonArcherDamage | Upgrade::DeathKnightDamage => {
+                "Damage"
+            }
             Upgrade::SkeletonArcherFireRate => "Fire rate",
             Upgrade::GhostCapacity => "Capacity",
             Upgrade::PlayerMagnet => "Magnet",
@@ -114,6 +127,8 @@ impl Upgrade {
             Upgrade::SkeletonArcherDamage => 12,
             Upgrade::GhostSpeed => 8,
             Upgrade::GhostCapacity => 10,
+            Upgrade::DeathKnightSpeed => 25,
+            Upgrade::DeathKnightDamage => 35,
             Upgrade::PlayerSpeed => 8,
             Upgrade::PlayerMagnet => 10,
             Upgrade::CastleHealth => 10,

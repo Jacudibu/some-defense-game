@@ -13,7 +13,7 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: ghouls, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (ghouls and ghosts). There is **no unit cap** for them, with one exception: the castle only has room for so many skeleton archers.
+Each button buys one more unit of a type: ghouls, skeleton archers, ghosts and death knights. New units appear inside or on top of the castle (skeleton archers) or at its gates (everyone else). There is **no unit cap** for them, with one exception: the castle only has room for so many skeleton archers.
 
 The castle's tier and its corner towers set how many archers there's room for (see [Progression](progression.md#castle-tiers)). That keeps bones from doing all the work, and makes ghouls the swarm.
 
@@ -30,6 +30,7 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 | Ghoul | Movement speed, damage |
 | Skeleton archer | Fire rate, damage |
 | Ghost | Movement speed, inventory size |
+| Death knight | Movement speed, damage |
 
 The castle can also be **repaired**: each repair heals some HP, up to its maximum. Each repair costs only one soul more than the last, so they stay affordable in long runs. They can't be bought while the castle is at full health.
 
@@ -38,7 +39,7 @@ Planned for later:
 | Upgrade | Effect |
 |---|---|
 | Unit unlocks | Make a new unit type available to buy |
-| Zombie squads | Death knights, a separate unit, raise zombies and lead them (see [Combat](combat.md#commanders-and-underlings)) |
+| Zombie squads | Death knights raise zombies and lead them (see [Combat](combat.md#commanders-and-underlings)) |
 
 ### Prices
 

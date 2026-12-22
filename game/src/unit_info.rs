@@ -12,6 +12,7 @@ use crate::{
     castle::MONSTER_CASTLE_DAMAGE,
     combat::{Damage, Health, Kills},
     configure_game_systems,
+    death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
     ghosts::{Ghost, ghost_speed},
     ghouls::{GHOUL_SPEED, Ghoul, ghoul_speed_factor},
     identities::DEFENDERS,
@@ -180,6 +181,7 @@ pub type UnitKinds<'w, 's> = Query<
         Has<SkeletonArcher>,
         Has<Ghost>,
         Has<Monster>,
+        Has<DeathKnight>,
     ),
 >;
 
@@ -189,8 +191,9 @@ pub fn kind_name(entity: Entity, kinds: &UnitKinds) -> &'static str {
         Ok((true, ..)) => "Dark lord",
         Ok((_, true, ..)) => "Ghoul",
         Ok((_, _, true, ..)) => "Skeleton archer",
-        Ok((.., true, _)) => "Ghost",
-        Ok((.., true)) => "Monster",
+        Ok((_, _, _, true, ..)) => "Ghost",
+        Ok((.., true, _)) => "Monster",
+        Ok((.., true)) => "Death knight",
         _ => "Unit",
     }
 }
@@ -213,7 +216,7 @@ fn describe(
     let identity = identities.get(unit).ok()?;
     let (health, damage, ghost, monster_kind, kills) = stats.get(unit).ok()?;
     let definition = monster_kind.map(|kind| kind.definition());
-    let (player, ghoul, skeleton_archer, _, monster) = kinds.get(unit).ok()?;
+    let (player, ghoul, skeleton_archer, _, monster, death_knight) = kinds.get(unit).ok()?;
     let mut lines = vec![
         identity.name.clone(),
         definition
@@ -247,6 +250,8 @@ fn describe(
         player_speed(purchases)
     } else if ghoul {
         GHOUL_SPEED * ghoul_speed_factor(purchases)
+    } else if death_knight {
+        DEATH_KNIGHT_SPEED * death_knight_speed_factor(purchases)
     } else if skeleton_archer {
         SKELETON_ARCHER_PATROL_SPEED
     } else {
@@ -523,5 +528,24 @@ mod tests {
         app.world_mut().despawn(ghoul);
         app.update();
         assert_eq!(panel(&mut app).1, Display::None);
+    }
+
+    #[test]
+    fn death_knights_show_their_own_stats() {
+        use crate::death_knights::{DEATH_KNIGHT_DAMAGE, DEATH_KNIGHT_SPEED, death_knight};
+        let mut app = app();
+        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.update();
+
+        let (text, _) = panel(&mut app);
+        for line in [
+            "Death knight".to_string(),
+            format!("Damage: {DEATH_KNIGHT_DAMAGE}"),
+            format!("Speed: {DEATH_KNIGHT_SPEED:.1}"),
+            "Kills: 0".to_string(),
+        ] {
+            assert!(text.lines().any(|shown| shown == line), "{line} in {text}");
+        }
     }
 }

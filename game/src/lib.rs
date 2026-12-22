@@ -10,6 +10,7 @@ pub mod castle;
 pub mod castle_models;
 pub mod collision;
 pub mod combat;
+pub mod death_knights;
 pub mod game_over;
 pub mod ghosts;
 pub mod ghouls;
@@ -57,6 +58,7 @@ impl Plugin for GamePlugin {
             introductions::IntroductionsPlugin,
             player::PlayerPlugin,
             ghouls::GhoulsPlugin,
+            death_knights::DeathKnightsPlugin,
             skeleton_archers::SkeletonArchersPlugin,
             ghosts::GhostsPlugin,
             souls::SoulsPlugin,
