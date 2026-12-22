@@ -4,11 +4,15 @@
 
 use bevy::prelude::*;
 
+use crate::identities::{IdentityPool, SLIMES};
+
 /// Everything that sets one kind of monster apart from another.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonsterDefinition {
     /// What the kind is called, such as in the unit panel.
     pub name: &'static str,
+    /// The names and ages its units can have.
+    pub identities: &'static IdentityPool,
     /// The sprite's path in the assets folder. White and grey parts are tinted with `color`.
     pub sprite: &'static str,
     pub color: Color,
@@ -35,6 +39,7 @@ const SLIME_HEIGHT: f32 = 1.2;
 
 pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     name: "Green slime",
+    identities: &SLIMES,
     sprite: SLIME_SPRITE,
     color: Color::srgb(0.35, 0.75, 0.25),
     health: 3.0,

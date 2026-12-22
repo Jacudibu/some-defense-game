@@ -13,6 +13,7 @@ use crate::{
     combat::{Damage, Health},
     death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
     ghosts::{Ghost, ghost_speed},
+    identities::DEFENDERS,
     monster_kinds::MonsterKind,
     monsters::Monster,
     player::{Player, player_speed},
@@ -25,35 +26,6 @@ use crate::{
     },
     skeleton_archers::{bone_damage, skeleton_archer_fire_rate_factor},
 };
-
-/// Names for the castle's defenders.
-const DEFENDER_NAMES: &[&str] = &[
-    "Grimbold",
-    "Morwen",
-    "Vexley",
-    "Mordrac",
-    "Hexa",
-    "Bonewright",
-    "Sable",
-    "Duskwin",
-    "Malgrim",
-    "Ravenna",
-    "Skarn",
-    "Wormwood",
-    "Nyx",
-    "Grizelda",
-    "Thorne",
-    "Belladon",
-];
-/// Names for the attackers.
-const ATTACKER_NAMES: &[&str] = &[
-    "Bob", "Gerald", "Hilda", "Tobias", "Martha", "Pip", "Wilfred", "Agnes", "Barnaby", "Edna",
-    "Cuthbert", "Mabel", "Ned", "Prudence", "Osric", "Winnie",
-];
-/// Ages of defenders, in years. Some of them have been around for a while.
-const DEFENDER_AGES: std::ops::RangeInclusive<u32> = 18..=666;
-/// Ages of attackers, in years.
-const ATTACKER_AGES: std::ops::RangeInclusive<u32> = 16..=80;
 
 /// Who a unit is.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
@@ -88,20 +60,19 @@ impl Plugin for UnitInfoPlugin {
     }
 }
 
-/// Gives a new unit a random name and age, fitting its side.
+/// Gives a new unit a random name and age: monsters from their kind's pool, everyone else from
+/// the defenders'.
 fn name_new_units(
     add: On<Add<Unit>>,
     mut commands: Commands,
-    monsters: Query<(), With<Monster>>,
+    monsters: Query<&MonsterKind>,
     mut rng: ResMut<GameRng>,
 ) {
-    let (names, ages) = if monsters.contains(add.entity) {
-        (ATTACKER_NAMES, ATTACKER_AGES)
-    } else {
-        (DEFENDER_NAMES, DEFENDER_AGES)
-    };
-    let name = names[rng.random_range(0..names.len())].to_string();
-    let age = rng.random_range(ages);
+    let pool = monsters
+        .get(add.entity)
+        .map_or(&DEFENDERS, |kind| kind.definition().identities);
+    let name = pool.names[rng.random_range(0..pool.names.len())].to_string();
+    let age = rng.random_range(pool.ages.clone());
     commands.entity(add.entity).insert(Identity { name, age });
 }
 
@@ -315,6 +286,7 @@ mod tests {
     use super::*;
     use crate::{
         death_knights::{DEATH_KNIGHT_DAMAGE, death_knight},
+        identities::{IdentityPool, SLIMES},
         monsters::monster,
         skeleton_archers::{BONE_DAMAGE, bone},
         souls::soul,
@@ -332,21 +304,24 @@ mod tests {
         app.world().get::<Identity>(entity)
     }
 
-    #[test]
-    fn units_get_a_name_and_age_that_fit_their_side() {
-        let mut app = app();
-        let defender = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
-        let attacker = app
-            .world_mut()
-            .spawn(monster(MonsterKind::GreenSlime, Vec3::ZERO))
-            .id();
+    fn fits(identity: &Identity, pool: &IdentityPool) -> bool {
+        pool.names.contains(&identity.name.as_str()) && pool.ages.contains(&identity.age)
+    }
 
-        let defender = identity(&app, defender).unwrap();
-        assert!(DEFENDER_NAMES.contains(&defender.name.as_str()));
-        assert!(DEFENDER_AGES.contains(&defender.age));
-        let attacker = identity(&app, attacker).unwrap();
-        assert!(ATTACKER_NAMES.contains(&attacker.name.as_str()));
-        assert!(ATTACKER_AGES.contains(&attacker.age));
+    #[test]
+    fn defenders_and_slimes_get_names_and_ages_from_their_own_pools() {
+        let mut app = app();
+        for _ in 0..20 {
+            let defender = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+            let defender = identity(&app, defender).unwrap();
+            assert!(fits(defender, &DEFENDERS), "{defender:?}");
+
+            for kind in MonsterKind::ALL {
+                let slime = app.world_mut().spawn(monster(kind, Vec3::ZERO)).id();
+                let slime = identity(&app, slime).unwrap();
+                assert!(fits(slime, &SLIMES), "{slime:?}");
+            }
+        }
     }
 
     #[test]
@@ -358,7 +333,7 @@ mod tests {
             .id();
 
         let skeleton_archer = identity(&app, skeleton_archer).unwrap();
-        assert!(DEFENDER_NAMES.contains(&skeleton_archer.name.as_str()));
+        assert!(fits(skeleton_archer, &DEFENDERS));
     }
 
     #[test]

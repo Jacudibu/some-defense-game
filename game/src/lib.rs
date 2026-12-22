@@ -12,6 +12,7 @@ pub mod death_knights;
 pub mod game_over;
 pub mod ghosts;
 pub mod health_bars;
+pub mod identities;
 pub mod monster_kinds;
 pub mod monsters;
 pub mod movement;
