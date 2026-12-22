@@ -37,7 +37,7 @@ On Linux, Bevy needs these system libraries: `pkg-config libwayland-dev libxkbco
 
 ## Contributing
 
-New work starts as a task in [`docs/tasks/`](docs/tasks/README.md), which links back to the relevant GDD and ADR entries.
+New work starts as a task in [`docs/tasks/`](docs/tasks/README.md), which links back to the relevant GDD and ADR entries. Sprites and sounds the game still needs are listed in [`MISSING_ASSETS.md`](MISSING_ASSETS.md).
 
 ## License
 

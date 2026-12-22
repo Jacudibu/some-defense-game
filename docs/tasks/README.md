@@ -59,7 +59,6 @@ More tasks may join as we play.
 
 Not part of a milestone. Pick them up whenever they fit.
 
-- 0022 Missing assets (a list that grows as needed)
 - 0023 A sound when collectors unload
 - 0024 A cap on stuck arrows
 - 0025 Castle upgrades and repairs
