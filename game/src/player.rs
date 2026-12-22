@@ -13,7 +13,6 @@ use crate::{
     configure_game_systems,
     game_over::clear_last_run,
     movement::Velocity,
-    scene::GROUND_SIZE,
     shop::Purchases,
     tiers::CASTLE,
     upgrades::{Upgrade, level, speed_factor},
@@ -30,11 +29,12 @@ pub const PLAYER_DAMAGE: f32 = 2.0;
 pub const PLAYER_KNOCKBACK: f32 = 2.5;
 pub const PLAYER_RECOVERY: Duration = Duration::from_millis(600);
 const PLAYER_COLOR: Color = Color::srgb(0.50, 0.20, 0.70);
-/// Where each run starts: in front of the castle, on the side facing the camera. There, it isn't in
-/// the way of any tier.
+/// Where each run starts: in front of the castle, on the side facing the camera.
+/// It's outside of every tier.
 const START_POSITION: Vec3 = Vec3::new(0.0, 0.0, CASTLE.radius + 1.5);
-/// How far from the center the player character can walk: to the edge of the ground.
-const MAX_DISTANCE: f32 = GROUND_SIZE / 2.0 - 1.0;
+/// How far from the center the player character can walk. That's a bit beyond the view of the
+/// first tiers, but not so far that they get lost.
+const MAX_DISTANCE: f32 = 39.0;
 
 /// Marks the player character.
 #[derive(Component, Debug, Default)]

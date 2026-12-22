@@ -16,7 +16,8 @@ use crate::{
     monster_kinds::MonsterKind,
     monsters::monster,
     random::GameRng,
-    scene::{MainCamera, visible_ground_half_size},
+    scene::{MainCamera, Zoom, upcoming_ground_half_size},
+    tiers::CurrentTier,
 };
 
 /// Time from the start of one wave to the start of the next.
@@ -26,7 +27,7 @@ pub const SPAWN_DURATION: Duration = Duration::from_secs(5);
 /// The farthest from the castle that monsters appear. It's beyond the edge of any view, but
 /// still on the ground. Monsters appear this far away when the view is unknown, such as in
 /// tests without a camera.
-pub const SPAWN_DISTANCE: f32 = 35.0;
+pub const SPAWN_DISTANCE: f32 = 75.0;
 /// How far beyond the edge of the view monsters appear, so that not even the top of their
 /// sprite shows when they do. Monsters taller than this appear farther away.
 pub const SPAWN_MARGIN: f32 = 2.0;
@@ -126,12 +127,18 @@ fn spawn_monsters(
     time: Res<Time>,
     mut waves: ResMut<Waves>,
     mut rng: ResMut<GameRng>,
-    camera: Query<&Projection, With<MainCamera>>,
+    camera: Query<(&Projection, &Zoom), With<MainCamera>>,
+    tier: Res<CurrentTier>,
 ) {
     if waves.to_spawn == 0 && waves.bosses.is_empty() {
         return;
     }
-    let visible = camera.single().ok().and_then(visible_ground_half_size);
+    // While the camera zooms out, monsters already appear outside of the bigger view.
+    let view_height = tier.definition().view_height;
+    let visible = camera
+        .single()
+        .ok()
+        .and_then(|(projection, zoom)| upcoming_ground_half_size(projection, *zoom, view_height));
     waves.spawn_timer.tick(time.delta());
     let count = waves
         .spawn_timer
@@ -176,6 +183,8 @@ fn update_wave_text(waves: Res<Waves>, mut texts: Query<&mut Text, With<WaveText
 mod tests {
     use super::*;
     use crate::monsters::Monster;
+    use crate::scene::{GROUND_SIZE, visible_ground_half_size};
+    use crate::tiers::Tier;
     use bevy::time::TimeUpdateStrategy;
 
     const FRAME: Duration = Duration::from_millis(100);
@@ -231,7 +240,7 @@ mod tests {
         let distance = spawn_distance(corner, visible, 1.0);
         assert!((distance - (corner * 25.0 / corner.x).length() - SPAWN_MARGIN).abs() < 1e-3);
         assert_eq!(
-            spawn_distance(corner, Some(Vec2::splat(40.0)), 1.0),
+            spawn_distance(corner, Some(Vec2::splat(80.0)), 1.0),
             SPAWN_DISTANCE
         );
     }
@@ -329,5 +338,33 @@ mod tests {
         run_for(&mut app, WAVE_INTERVAL * 3);
         assert_eq!(app.world().resource::<Waves>().number, wave + 2);
         assert_eq!(kings(&mut app), 1);
+    }
+
+    #[test]
+    fn monsters_appear_outside_the_view_but_on_the_ground_in_every_tier() {
+        for tier in Tier::ALL {
+            // From a portrait window to an ultrawide one.
+            for aspect_ratio in [0.9, 4.0 / 3.0, 16.0 / 9.0, 21.0 / 9.0] {
+                let height = tier.definition().view_height;
+                let height = height.max(height * 4.0 / 3.0 / aspect_ratio);
+                let size = Vec2::new(height * aspect_ratio, height);
+                let projection = Projection::from(OrthographicProjection {
+                    area: Rect::from_center_size(Vec2::ZERO, size),
+                    ..OrthographicProjection::default_3d()
+                });
+                let half_size = visible_ground_half_size(&projection).unwrap();
+                assert!(half_size.max_element() < GROUND_SIZE / 2.0);
+                for step in 0..72 {
+                    let angle = step as f32 / 72.0 * std::f32::consts::TAU;
+                    let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
+                    let position = direction * spawn_distance(direction, Some(half_size), 1.2);
+                    assert!(
+                        position.x.abs() > half_size.x || position.z.abs() > half_size.y,
+                        "{tier:?} at {aspect_ratio}: {position} is visible"
+                    );
+                    assert!(position.abs().max_element() < GROUND_SIZE / 2.0);
+                }
+            }
+        }
     }
 }

@@ -14,6 +14,12 @@ use crate::{
     movement::Velocity,
 };
 
+/// Farther away from the castle than this, monsters hurry, in world units. That's about where
+/// they appear in the first tier. It keeps waves from piling up when the view gets bigger.
+pub const HURRY_DISTANCE: f32 = 22.0;
+/// How much faster monsters walk while they hurry.
+pub const HURRY_FACTOR: f32 = 2.0;
+
 /// Marks a monster.
 #[derive(Component, Debug, Default)]
 pub struct Monster;
@@ -56,12 +62,23 @@ impl Plugin for MonstersPlugin {
     }
 }
 
+/// How fast a monster of `kind` walks at `distance` from the center of the castle.
+pub fn walking_speed(kind: MonsterKind, distance: f32) -> f32 {
+    let speed = kind.definition().speed;
+    if distance > HURRY_DISTANCE {
+        speed * HURRY_FACTOR
+    } else {
+        speed
+    }
+}
+
 /// Points every monster at the castle in the center. Running into it is handled by
 /// [`crate::castle`].
 fn walk_to_castle(mut monsters: Query<(&Transform, &MonsterKind, &mut Velocity), With<Monster>>) {
     for (transform, kind, mut velocity) in &mut monsters {
-        let speed = kind.definition().speed;
-        velocity.0 = -transform.translation.with_y(0.0).normalize_or_zero() * speed;
+        let position = transform.translation.with_y(0.0);
+        let speed = walking_speed(*kind, position.length());
+        velocity.0 = -position.normalize_or_zero() * speed;
     }
 }
 
@@ -99,5 +116,25 @@ mod tests {
         // It walked in a straight line toward the center.
         assert!(position.normalize().abs_diff_eq(start.normalize(), 1e-4));
         assert_eq!(position.y, 0.0);
+    }
+
+    #[test]
+    fn monsters_dont_take_much_longer_in_bigger_views() {
+        // How long the way from the side of a 16:9 view takes.
+        let arrival = |view_height: f32| {
+            let mut distance = view_height * 16.0 / 9.0 / 2.0;
+            let mut seconds = 0.0;
+            while distance > 4.0 {
+                distance -= walking_speed(MonsterKind::GreenSlime, distance) * 0.1;
+                seconds += 0.1;
+            }
+            seconds
+        };
+        let [first, last] = [crate::tiers::RITUAL_CIRCLE, crate::tiers::CASTLE]
+            .map(|tier| arrival(tier.view_height));
+        assert!(
+            last < first * 1.5,
+            "{first} s in the first tier, {last} s in the last"
+        );
     }
 }

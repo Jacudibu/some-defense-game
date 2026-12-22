@@ -40,6 +40,9 @@ pub struct TierDefinition {
     pub boss: Option<MonsterKind>,
     /// How the first wave after moving up to it is announced.
     pub wave_title: &'static str,
+    /// How much of the world the camera shows at least, from the bottom to the top of the
+    /// screen.
+    pub view_height: f32,
 }
 
 pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
@@ -53,6 +56,7 @@ pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
     price: 0,
     boss: None,
     wave_title: "Something Is Going On in the Field",
+    view_height: 30.0,
 };
 
 pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
@@ -66,6 +70,7 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     price: 60,
     boss: Some(MonsterKind::SlimeKing),
     wave_title: "There's a Fence Now",
+    view_height: 34.0,
 };
 
 pub const TOWER: TierDefinition = TierDefinition {
@@ -79,6 +84,7 @@ pub const TOWER: TierDefinition = TierDefinition {
     price: 150,
     boss: None,
     wave_title: "They Can See It From the Village Now",
+    view_height: 40.0,
 };
 
 pub const CASTLE: TierDefinition = TierDefinition {
@@ -92,6 +98,7 @@ pub const CASTLE: TierDefinition = TierDefinition {
     price: 400,
     boss: None,
     wave_title: "It's Legally a Castle",
+    view_height: 48.0,
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -262,6 +269,7 @@ mod tests {
             assert!(bigger.radius > smaller.radius);
             assert!(bigger.health > smaller.health);
             assert!(bigger.price > smaller.price);
+            assert!(bigger.view_height > smaller.view_height);
         }
     }
 

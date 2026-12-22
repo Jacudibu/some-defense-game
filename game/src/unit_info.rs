@@ -18,7 +18,7 @@ use crate::{
     monsters::Monster,
     player::{Player, player_speed},
     random::{GameRng, RandomPlugin},
-    scene::MainCamera,
+    scene::{MainCamera, Zoom},
     shop::Purchases,
     skeleton_archers::{
         SKELETON_ARCHER_FIRE_INTERVAL, SKELETON_ARCHER_PATROL_SPEED, SKELETON_ARCHER_RANGE,
@@ -27,6 +27,8 @@ use crate::{
     skeleton_archers::{bone_damage, skeleton_archer_fire_rate_factor},
 };
 
+/// How close the mouse has to be to a unit, as a fraction of the view height.
+const HOVER_MARGIN: f32 = 0.01;
 /// The widest the panel gets, in logical pixels.
 const PANEL_MAX_WIDTH: f32 = 260.0;
 
@@ -85,11 +87,13 @@ fn name_new_units(
     });
 }
 
-/// Finds the frontmost unit whose billboard the `ray` passes through. Billboards are quads
-/// reaching from -0.5 to 0.5 across and from 0 to 1 up in their own space.
+/// Finds the frontmost unit whose billboard the `ray` passes through, or passes by at most
+/// `margin` world units away. Billboards are quads reaching from -0.5 to 0.5 across and from
+/// 0 to 1 up in their own space.
 pub fn unit_under_ray(
     ray: Ray3d,
     billboards: impl IntoIterator<Item = (Entity, GlobalTransform)>,
+    margin: f32,
 ) -> Option<Entity> {
     let mut nearest = None;
     for (unit, transform) in billboards {
@@ -102,7 +106,8 @@ pub fn unit_under_ray(
         // Along the ray, the same distance in local space as in the world.
         let distance = -origin.z / direction.z;
         let hit = origin + direction * distance;
-        let inside = hit.x.abs() <= 0.5 && (0.0..=1.0).contains(&hit.y);
+        let margin = margin / transform.scale().truncate();
+        let inside = hit.x.abs() <= 0.5 + margin.x && (-margin.y..=1.0 + margin.y).contains(&hit.y);
         if inside && distance >= 0.0 && nearest.is_none_or(|(_, best)| distance < best) {
             nearest = Some((unit, distance));
         }
@@ -113,7 +118,7 @@ pub fn unit_under_ray(
 fn find_hovered_unit(
     mut hovered: ResMut<HoveredUnit>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    cameras: Query<(&Camera, &GlobalTransform, &Zoom), With<MainCamera>>,
     billboards: Query<(&GlobalTransform, &ChildOf), With<Billboard>>,
     units: Query<(), With<Identity>>,
 ) {
@@ -122,13 +127,20 @@ fn find_hovered_unit(
         .ok()
         .and_then(Window::cursor_position)
         .zip(cameras.single().ok())
-        .and_then(|(cursor, (camera, transform))| camera.viewport_to_world(transform, cursor).ok());
-    let unit = ray.and_then(|ray| {
-        let candidates = billboards
+        .and_then(|(cursor, (camera, transform, zoom))| {
+            let ray = camera.viewport_to_world(transform, cursor).ok()?;
+            Some((ray, zoom.0 * HOVER_MARGIN))
+        });
+    let unit = ray.and_then(|(ray, margin)| {
+        let candidates: Vec<(Entity, GlobalTransform)> = billboards
             .iter()
             .filter(|(_, child_of)| units.contains(child_of.parent()))
-            .map(|(transform, child_of)| (child_of.parent(), *transform));
-        unit_under_ray(ray, candidates)
+            .map(|(transform, child_of)| (child_of.parent(), *transform))
+            .collect();
+        // Whoever is right under the mouse goes first. Only if there's nobody, a near miss
+        // counts, so small units are still easy to find when the camera is zoomed out.
+        unit_under_ray(ray, candidates.iter().copied(), 0.0)
+            .or_else(|| unit_under_ray(ray, candidates, margin))
     });
     hovered.set_if_neq(HoveredUnit(unit));
 }
@@ -389,23 +401,27 @@ mod tests {
 
         // Through both: the one closer to the camera wins.
         assert_eq!(
-            unit_under_ray(ray(Vec3::new(0.2, 1.5, 10.0)), billboards()),
+            unit_under_ray(ray(Vec3::new(0.2, 1.5, 10.0)), billboards(), 0.0),
             Some(front)
         );
         // Only through the one behind.
         assert_eq!(
-            unit_under_ray(ray(Vec3::new(-0.4, 1.0, 10.0)), billboards()),
+            unit_under_ray(ray(Vec3::new(-0.4, 1.0, 10.0)), billboards(), 0.0),
             Some(back)
         );
         // Above both, and beside both.
         assert_eq!(
-            unit_under_ray(ray(Vec3::new(0.0, 2.5, 10.0)), billboards()),
+            unit_under_ray(ray(Vec3::new(0.0, 2.5, 10.0)), billboards(), 0.0),
             None
         );
         assert_eq!(
-            unit_under_ray(ray(Vec3::new(3.0, 1.0, 10.0)), billboards()),
+            unit_under_ray(ray(Vec3::new(3.0, 1.0, 10.0)), billboards(), 0.0),
             None
         );
+        // A near miss counts with a margin, but only as far as it reaches.
+        let near = ray(Vec3::new(3.0, 1.0, 10.0));
+        assert!(unit_under_ray(near, billboards(), 5.0).is_some());
+        assert_eq!(unit_under_ray(near, billboards(), 0.1), None);
     }
 
     fn panel(app: &mut App) -> (String, Display) {
