@@ -4,7 +4,7 @@
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
 //! just outside the edge of what the camera shows, so they walk into view right away.
 //! Each monster's kind is picked at random from the kinds that can appear in the wave,
-//! since tougher kinds only join in later waves.
+//! since tougher kinds only join in later waves. Bosses arrive once, together with their wave.
 
 use std::time::Duration;
 
@@ -28,18 +28,19 @@ pub const SPAWN_DURATION: Duration = Duration::from_secs(5);
 /// tests without a camera.
 pub const SPAWN_DISTANCE: f32 = 35.0;
 /// How far beyond the edge of the view monsters appear, so that not even the top of their
-/// sprite shows when they do.
+/// sprite shows when they do. Monsters taller than this appear farther away.
 pub const SPAWN_MARGIN: f32 = 2.0;
 
-/// How far from the castle a monster appears in `direction`: just beyond the view's edge.
-pub fn spawn_distance(direction: Vec3, visible_half_size: Option<Vec2>) -> f32 {
+/// How far from the castle a monster with the given `height` appears in `direction`: just
+/// beyond the view's edge.
+pub fn spawn_distance(direction: Vec3, visible_half_size: Option<Vec2>, height: f32) -> f32 {
     let Some(half_size) = visible_half_size else {
         return SPAWN_DISTANCE;
     };
     // Where the direction leaves the visible rectangle: through a side or the top or bottom.
     let to_side = half_size.x / direction.x.abs();
     let to_top_or_bottom = half_size.y / direction.z.abs();
-    (to_side.min(to_top_or_bottom) + SPAWN_MARGIN).min(SPAWN_DISTANCE)
+    (to_side.min(to_top_or_bottom) + SPAWN_MARGIN.max(height)).min(SPAWN_DISTANCE)
 }
 
 /// How many monsters wave `wave` brings. Waves start at 1.
@@ -59,6 +60,8 @@ pub struct Waves {
     /// Monsters of the current waves that haven't appeared yet.
     to_spawn: u32,
     spawn_timer: Timer,
+    /// Bosses that haven't appeared yet.
+    bosses: Vec<MonsterKind>,
 }
 
 impl Default for Waves {
@@ -68,6 +71,7 @@ impl Default for Waves {
             next_wave: Timer::new(WAVE_INTERVAL, TimerMode::Repeating),
             to_spawn: 0,
             spawn_timer: Timer::new(Duration::MAX, TimerMode::Repeating),
+            bosses: Vec::new(),
         }
     }
 }
@@ -76,6 +80,7 @@ impl Waves {
     fn start_next_wave(&mut self) {
         self.number += 1;
         self.to_spawn += monsters_in_wave(self.number);
+        self.bosses.extend(MonsterKind::bosses_of_wave(self.number));
         self.spawn_timer = Timer::new(SPAWN_DURATION / self.to_spawn, TimerMode::Repeating);
     }
 }
@@ -123,7 +128,7 @@ fn spawn_monsters(
     mut rng: ResMut<GameRng>,
     camera: Query<&Projection, With<MainCamera>>,
 ) {
-    if waves.to_spawn == 0 {
+    if waves.to_spawn == 0 && waves.bosses.is_empty() {
         return;
     }
     let visible = camera.single().ok().and_then(visible_ground_half_size);
@@ -132,12 +137,13 @@ fn spawn_monsters(
         .spawn_timer
         .times_finished_this_tick()
         .min(waves.to_spawn);
-    for _ in 0..count {
+    let mut kinds: Vec<MonsterKind> = std::mem::take(&mut waves.bosses);
+    let mix: Vec<MonsterKind> = MonsterKind::in_wave(waves.number).collect();
+    kinds.extend((0..count).map(|_| mix[rng.random_range(0..mix.len())]));
+    for kind in kinds {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
-        let position = direction * spawn_distance(direction, visible);
-        let kinds: Vec<MonsterKind> = MonsterKind::in_wave(waves.number).collect();
-        let kind = kinds[rng.random_range(0..kinds.len())];
+        let position = direction * spawn_distance(direction, visible, kind.definition().height);
         commands.spawn(monster(kind, position));
     }
     waves.to_spawn -= count;
@@ -215,21 +221,24 @@ mod tests {
     fn monsters_appear_just_beyond_the_edge_of_the_view() {
         let visible = Some(Vec2::new(25.0, 20.0));
 
-        assert_eq!(spawn_distance(Vec3::X, visible), 25.0 + SPAWN_MARGIN);
-        assert_eq!(spawn_distance(Vec3::NEG_Z, visible), 20.0 + SPAWN_MARGIN);
+        assert_eq!(spawn_distance(Vec3::X, visible, 1.0), 25.0 + SPAWN_MARGIN);
+        assert_eq!(
+            spawn_distance(Vec3::NEG_Z, visible, 1.0),
+            20.0 + SPAWN_MARGIN
+        );
         // Toward a corner, the edge is farther away, but never farther than the limit.
         let corner = Vec3::new(25.0, 0.0, 20.0).normalize();
-        let distance = spawn_distance(corner, visible);
+        let distance = spawn_distance(corner, visible, 1.0);
         assert!((distance - (corner * 25.0 / corner.x).length() - SPAWN_MARGIN).abs() < 1e-3);
         assert_eq!(
-            spawn_distance(corner, Some(Vec2::splat(40.0))),
+            spawn_distance(corner, Some(Vec2::splat(40.0)), 1.0),
             SPAWN_DISTANCE
         );
     }
 
     #[test]
     fn without_a_camera_monsters_appear_at_the_largest_distance() {
-        assert_eq!(spawn_distance(Vec3::X, None), SPAWN_DISTANCE);
+        assert_eq!(spawn_distance(Vec3::X, None, 1.0), SPAWN_DISTANCE);
     }
 
     #[test]
@@ -293,5 +302,32 @@ mod tests {
             .0
             .clone();
         assert_eq!(text, "Wave 1");
+    }
+
+    #[test]
+    fn tall_monsters_appear_farther_away() {
+        let visible = Some(Vec2::new(25.0, 20.0));
+        assert_eq!(spawn_distance(Vec3::X, visible, 5.0), 30.0);
+    }
+
+    #[test]
+    fn the_slime_king_arrives_once_in_his_wave() {
+        let mut app = app();
+        let kings = |app: &mut App| {
+            app.world_mut()
+                .query::<&MonsterKind>()
+                .iter(app.world())
+                .filter(|kind| **kind == MonsterKind::SlimeKing)
+                .count()
+        };
+        let wave = MonsterKind::SlimeKing.definition().first_wave;
+
+        run_for(&mut app, WAVE_INTERVAL * (wave - 1) - FRAME * 2);
+        assert_eq!(app.world().resource::<Waves>().number, wave - 1);
+        assert_eq!(kings(&mut app), 0);
+
+        run_for(&mut app, WAVE_INTERVAL * 3);
+        assert_eq!(app.world().resource::<Waves>().number, wave + 2);
+        assert_eq!(kings(&mut app), 1);
     }
 }

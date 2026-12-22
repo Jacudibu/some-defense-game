@@ -20,7 +20,10 @@ use crate::{
     billboard::HitFlash,
     castle_models::{CastleGlow, CastleHit, CastleModelsPlugin},
     collision::{Collider, Collision, Side},
-    combat::{Health, HitLanded, Kills, MonsterKilled, Projectile, Recovering, souls_dropped},
+    combat::{
+        Health, HitLanded, Kills, MonsterKilled, Projectile, Recovering, knockback_taken,
+        souls_dropped,
+    },
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::Knockback,
@@ -234,7 +237,7 @@ fn resolve_castle_hits(
         let direction = (monster_transform.translation - castle_transform.translation)
             .with_y(0.0)
             .normalize_or(Vec3::X);
-        knockback.push(direction, CASTLE_KNOCKBACK);
+        knockback.push(direction, CASTLE_KNOCKBACK * knockback_taken(kind));
         commands
             .entity(collision.monster)
             .insert(Recovering::for_duration(MONSTER_BOUNCE_RECOVERY));
@@ -269,6 +272,7 @@ fn resolve_castle_hits(
                     position: monster_transform.translation,
                     direction,
                     souls: souls_dropped(kind),
+                    kind: kind.copied(),
                     killer: collision.player,
                 });
             } else {
@@ -960,5 +964,25 @@ mod tests {
             first.radius
         );
         assert_eq!(health(&mut app), first.health);
+    }
+
+    #[test]
+    fn the_slime_king_barely_bounces_off() {
+        let mut app = app();
+        let start = CASTLE_RADIUS + MonsterKind::SlimeKing.definition().radius - 0.1;
+        let king = app
+            .world_mut()
+            .spawn(monster(MonsterKind::SlimeKing, Vec3::X * start))
+            .id();
+        let slime = spawn_monster_at_wall(&mut app);
+        let slime_start = ground_distance(&app, slime);
+
+        for _ in 0..15 {
+            app.update();
+        }
+
+        let bounced = ground_distance(&app, king) - start;
+        assert!(bounced > 0.0);
+        assert!(bounced < (ground_distance(&app, slime) - slime_start) / 2.0);
     }
 }

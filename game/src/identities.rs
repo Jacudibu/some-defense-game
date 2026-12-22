@@ -1,5 +1,5 @@
-//! The names, ages and biographies units can have. Each group draws from its own pool, so nobody ends up
-//! with a slime called Agnes.
+//! The names, ages and biographies units can have. Each group draws from its own pool, so
+//! nobody ends up with a slime called Agnes.
 
 use std::ops::RangeInclusive;
 
@@ -84,6 +84,13 @@ pub const SLIMES: IdentityPool = IdentityPool {
         "Scared of salt.",
         "Wants to be king someday.",
     ],
+};
+
+/// There's only one Slime King.
+pub const SLIME_KING: IdentityPool = IdentityPool {
+    names: &["The Slime King"],
+    ages: 40..=40,
+    biographies: &["Inherited the pond from his mother, the previous puddle."],
 };
 
 /// Humans, for when the neighborhood notices the dark lord.

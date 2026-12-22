@@ -77,6 +77,8 @@ pub struct MonsterKilled {
     pub direction: Vec3,
     /// How many souls it drops.
     pub souls: u32,
+    /// What kind of monster it was.
+    pub kind: Option<MonsterKind>,
     /// Who gets the credit. For a projectile, that's whoever threw it.
     pub killer: Entity,
 }
@@ -84,6 +86,11 @@ pub struct MonsterKilled {
 /// How many souls a monster of `kind` drops. Monsters without a kind drop one.
 pub fn souls_dropped(kind: Option<&MonsterKind>) -> u32 {
     kind.map_or(1, |kind| kind.definition().souls)
+}
+
+/// How much of any knockback a monster of `kind` feels.
+pub fn knockback_taken(kind: Option<&MonsterKind>) -> f32 {
+    kind.map_or(1.0, |kind| kind.definition().knockback_taken)
 }
 
 pub struct CombatPlugin;
@@ -161,7 +168,7 @@ fn resolve_collisions(
             (true, Some(velocity)) => velocity.0.with_y(0.0).normalize_or(apart),
             _ => apart,
         };
-        monster_knockback.push(direction, power.0);
+        monster_knockback.push(direction, power.0 * knockback_taken(kind));
         if let Some(mut knockback) = knockback
             && !is_projectile
         {
@@ -186,6 +193,7 @@ fn resolve_collisions(
                 position: monster_transform.translation,
                 direction,
                 souls: souls_dropped(kind),
+                kind: kind.copied(),
                 killer: thrown_by.map_or(collision.player, |thrown_by| thrown_by.0),
             });
         } else {
@@ -378,6 +386,7 @@ mod tests {
             vec![MonsterKilled {
                 position: Vec3::new(0.5, 0.0, 0.0),
                 direction: Vec3::X,
+                kind: None,
                 souls: 1,
                 killer: death_knight,
             }]

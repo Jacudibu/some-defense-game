@@ -296,7 +296,7 @@ mod tests {
     use super::*;
     use crate::{
         death_knights::{DEATH_KNIGHT_DAMAGE, death_knight},
-        identities::{IdentityPool, SLIMES},
+        identities::IdentityPool,
         monsters::monster,
         skeleton_archers::{BONE_DAMAGE, bone},
         souls::soul,
@@ -331,7 +331,7 @@ mod tests {
             for kind in MonsterKind::ALL {
                 let slime = app.world_mut().spawn(monster(kind, Vec3::ZERO)).id();
                 let slime = identity(&app, slime).unwrap();
-                assert!(fits(slime, &SLIMES), "{slime:?}");
+                assert!(fits(slime, kind.definition().identities), "{slime:?}");
             }
         }
     }

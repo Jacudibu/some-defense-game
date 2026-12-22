@@ -112,8 +112,9 @@ fn final_blow_story(fell: Option<&CastleFell>) -> String {
         biography,
     } = attacker;
     format!(
-        "{name}, a {kind} aged {age}, landed the final blow. What we know about {name} so \
-         far: \"{biography}\""
+        "{name}, a {kind} aged {age}, landed the final blow. What we know about {} so \
+         far: \"{biography}\"",
+        name.replacen("The ", "the ", 1)
     )
 }
 
@@ -437,5 +438,27 @@ mod tests {
         set_state(&mut app, GameState::Playing);
         assert_eq!(count::<With<RunScoped>>(&mut app), 0);
         assert!(app.world().get_entity(kept).is_ok());
+    }
+
+    #[test]
+    fn the_newspaper_can_name_the_slime_king() {
+        let king = MonsterKind::SlimeKing;
+        let identities = king.definition().identities;
+        let fell = CastleFell {
+            by: Some(Identity {
+                name: identities.names[0].to_string(),
+                age: *identities.ages.start(),
+                biography: identities.biographies[0],
+            }),
+            kind: Some(king),
+        };
+        let story = final_blow_story(Some(&fell));
+        assert!(
+            story.starts_with(
+                "The Slime King, a royal slime aged 40, landed the final blow. \
+                 What we know about the Slime King so far"
+            ),
+            "{story}"
+        );
     }
 }

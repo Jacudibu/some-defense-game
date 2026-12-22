@@ -102,7 +102,8 @@ pub struct Unit;
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct RunScoped;
 
-/// Sets up [`GameState`] and the castle's tier, and orders the [`GameSystems`] sets, which only run while
+/// Sets up [`GameState`] and the castle's tier, and orders the [`GameSystems`] sets, which only
+/// run while
 /// [`GameState::Playing`]. Every plugin that uses them calls this, so plugins also work on
 /// their own, such as in tests.
 pub(crate) fn configure_game_systems(app: &mut App) {

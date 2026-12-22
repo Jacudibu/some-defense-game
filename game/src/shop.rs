@@ -2,7 +2,8 @@
 //! and upgrades at any time. Every purchase makes the next one of the same item more
 //! expensive. Each unit type has a column, with its upgrades below the unit's button.
 //!
-//! Some items need a certain castle tier. Until then, their buttons say which one.
+//! Some items need a certain castle tier, and some tiers need a boss to be defeated first.
+//! Until then, their buttons say so.
 //!
 //! Buttons and keyboard shortcuts both send a [`Purchase`] message, and a single system
 //! decides whether the player can afford it.
@@ -25,7 +26,7 @@ use crate::{
     random::GameRng,
     skeleton_archers::random_skeleton_archer,
     souls::Souls,
-    tiers::{CurrentTier, Tier},
+    tiers::{CurrentTier, DefeatedBosses, Tier},
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -183,7 +184,17 @@ fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Op
 }
 
 /// What still has to happen before `item` can be bought at all, or `None` if it's unlocked.
-fn missing_requirement(item: ShopItem, tier: CurrentTier) -> Option<String> {
+fn missing_requirement(
+    item: ShopItem,
+    tier: CurrentTier,
+    defeated: &DefeatedBosses,
+) -> Option<String> {
+    if item == ShopItem::NextTier {
+        let boss = tier.0.next()?.definition().boss?;
+        let name = boss.definition().identities.names[0].replacen("The ", "the ", 1);
+        // On two lines, or it would be by far the widest button.
+        return (!defeated.contains(boss)).then(|| format!("beat\n{name}"));
+    }
     let required = item.required_tier();
     (tier.0 < required).then(|| format!("needs {}", required.definition().name))
 }
@@ -259,6 +270,7 @@ fn buy(
     castles: Query<&CastleHealth>,
     mut bought: MessageWriter<Bought>,
     mut tier: ResMut<CurrentTier>,
+    defeated: Res<DefeatedBosses>,
 ) {
     let castle_repairable = can_repair(&castles);
     for Purchase(item) in requests.read().copied() {
@@ -267,7 +279,7 @@ fn buy(
         };
         if souls.0 < price
             || (item == ShopItem::Repair && !castle_repairable)
-            || missing_requirement(item, *tier).is_some()
+            || missing_requirement(item, *tier, &defeated).is_some()
         {
             continue;
         }
@@ -353,6 +365,7 @@ fn spawn_shop(mut commands: Commands) {
                             ))
                             .with_child((
                                 Text::new(""),
+                                TextLayout::justify(Justify::Center),
                                 TextFont::from_font_size(BUTTON_FONT_SIZE),
                                 TextColor(TEXT_COLOR),
                             ));
@@ -413,10 +426,12 @@ fn update_shop_buttons(
     castles: Query<&CastleHealth>,
     changed_castles: Query<(), Changed<CastleHealth>>,
     tier: Res<CurrentTier>,
+    defeated: Res<DefeatedBosses>,
 ) {
     let changed = souls.is_changed()
         || purchases.is_changed()
         || tier.is_changed()
+        || defeated.is_changed()
         || !changed_castles.is_empty();
     if !changed {
         return;
@@ -429,7 +444,7 @@ fn update_shop_buttons(
             continue;
         };
         node.display = Display::Flex;
-        let missing = missing_requirement(item, *tier);
+        let missing = missing_requirement(item, *tier, &defeated);
         let affordable = souls.0 >= price
             && (item != ShopItem::Repair || castle_repairable)
             && missing.is_none();
@@ -463,8 +478,9 @@ fn update_shop_buttons(
 mod tests {
     use super::*;
     use crate::{
-        death_knights::DeathKnight, game_over::GameOverPlugin, skeleton_archers::SkeletonArcher,
-        souls::SoulsPlugin, tiers::StartingTier, waves::WavesPlugin,
+        death_knights::DeathKnight, game_over::GameOverPlugin, monster_kinds::MonsterKind,
+        skeleton_archers::SkeletonArcher, souls::SoulsPlugin, tiers::StartingTier,
+        waves::WavesPlugin,
     };
 
     /// With everything unlocked.
@@ -728,6 +744,9 @@ mod tests {
     #[test]
     fn each_tier_can_be_bought_once_until_the_last() {
         let mut app = app_at(Tier::RitualCircle);
+        app.world_mut()
+            .resource_mut::<DefeatedBosses>()
+            .add(MonsterKind::SlimeKing);
         set_souls(&mut app, 10_000);
         app.update();
         for tier in &Tier::ALL[1..] {
@@ -816,5 +835,29 @@ mod tests {
         app.update();
         assert!(button_text(&mut app, UnitKind::SkeletonArcher).1);
         assert!(button_text(&mut app, Upgrade::CastleThorns).1);
+    }
+
+    #[test]
+    fn the_fortified_circle_needs_the_slime_king_to_be_defeated() {
+        let mut app = app_at(Tier::RitualCircle);
+        set_souls(&mut app, 1000);
+        app.update();
+        let (label, disabled) = button_text(&mut app, ShopItem::NextTier);
+        assert_eq!(label, "Fortified circle: beat\nthe Slime King");
+        assert!(disabled);
+        request(&mut app, ShopItem::NextTier);
+        assert_eq!(app.world().resource::<CurrentTier>().0, Tier::RitualCircle);
+        assert_eq!(souls(&app), 1000);
+
+        app.world_mut()
+            .resource_mut::<DefeatedBosses>()
+            .add(MonsterKind::SlimeKing);
+        app.update();
+        assert!(!button_text(&mut app, ShopItem::NextTier).1);
+        request(&mut app, ShopItem::NextTier);
+        assert_eq!(
+            app.world().resource::<CurrentTier>().0,
+            Tier::FortifiedCircle
+        );
     }
 }

@@ -17,6 +17,7 @@ Each item names the file it should go in and what the game uses in the meantime.
 - [ ] Ghost: `sprites/ghost.png`, a see-through pale blue quad for now. The game makes it see-through, so the sprite itself can be solid.
 - [ ] Thrown bone: `sprites/bone.png`, a thin pale quad for now. It's drawn upright and spins around its center.
 - [ ] Soul: `sprites/soul.png`, the old coin sprite (`coin.png`) with a ghostly tint for now. It's drawn 30 pixels wide in a 64 pixel sprite.
+- [ ] Slime King: `sprites/slime_king.png`, the normal slime sprite for now, just huge and golden. He could use a crown.
 
 ## Models
 

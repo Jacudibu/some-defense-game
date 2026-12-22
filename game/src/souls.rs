@@ -340,6 +340,7 @@ mod tests {
     /// until the soul settles.
     fn kill_monster_at(app: &mut App, position: Vec3) {
         app.world_mut().write_message(MonsterKilled {
+            kind: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
@@ -392,6 +393,7 @@ mod tests {
     fn richer_monsters_drop_more_souls() {
         let mut app = app();
         app.world_mut().write_message(MonsterKilled {
+            kind: None,
             position: Vec3::ZERO,
             direction: Vec3::X,
             souls: 3,
@@ -601,6 +603,7 @@ mod tests {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         app.world_mut().write_message(MonsterKilled {
+            kind: None,
             position,
             direction: Vec3::X,
             souls: 1,
@@ -638,6 +641,7 @@ mod tests {
         let position = Vec3::new(3.0, 0.0, -2.0);
         spawn_player_at(&mut app, position);
         app.world_mut().write_message(MonsterKilled {
+            kind: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
@@ -659,6 +663,7 @@ mod tests {
         spawn_player_at(&mut app, Vec3::ZERO);
         let position = Vec3::new(3.0, 0.0, 0.0);
         app.world_mut().write_message(MonsterKilled {
+            kind: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
