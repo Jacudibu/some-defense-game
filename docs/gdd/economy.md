@@ -1,11 +1,11 @@
 # Economy
 
 - **Status:** Draft
-- **Related:** [Vision](vision.md), [Combat](combat.md)
+- **Related:** [Vision](vision.md), [Combat](combat.md), [Progression](progression.md)
 
 ## Summary
 
-Monsters drop gold coins when they die. The coins are collected and brought to the castle, and the player spends the gold on more units and on castle upgrades. There's no cap on units: the player can have as many as they can afford. Collecting gold is one more thing moving around on the plain, so the economy adds to the busy look on screen.
+Attackers drop souls when they die. The souls are collected and brought to the castle, and the player spends them on more units and on castle upgrades. There's no cap on units: the player can have as many as they can afford. Collecting souls is one more thing moving around on the plain, so the economy adds to the busy look on screen.
 
 ## Spending
 
@@ -13,7 +13,7 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: knights, archers and collectors. New units appear at the castle walls (archers) or gates (knights and collectors). There is **no unit cap**. The only limit is how much gold the player has.
+Each button buys one more unit of a type: death knights, skeleton archers and ghosts. New units appear at the castle walls (skeleton archers) or gates (death knights and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
 
 ### Upgrades
 
@@ -21,11 +21,11 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 
 | Who | Upgrades |
 |---|---|
-| Player character | Movement speed, coin magnet |
-| Castle | HP (more maximum HP, and heals as much), thorns (monsters that hit the castle take damage, starting at 1) |
-| Knight | Movement speed, damage |
-| Archer | Fire rate, damage |
-| Collector | Movement speed, inventory size |
+| Player character | Movement speed, soul magnet |
+| Castle | HP (more maximum HP, and heals as much), thorns (attackers that hit the castle take damage, starting at 1) |
+| Death knight | Movement speed, damage |
+| Skeleton archer | Fire rate, damage |
+| Ghost | Movement speed, inventory size |
 
 The castle can also be **repaired**: each repair heals some HP, up to its maximum. Repairs get more expensive like everything else, and can't be bought while the castle is at full health.
 
@@ -33,26 +33,27 @@ Planned for later:
 
 | Upgrade | Effect |
 |---|---|
-| Unit unlocks | Make a new unit type available to buy (milestone 3) |
+| Unit unlocks | Make a new unit type available to buy |
+| Zombie squads | Death knights raise zombies and lead them (see [Combat](combat.md#commanders-and-underlings)) |
 
 ### Prices
 
 Every purchase makes the next one of the same kind more expensive. Prices rise **a bit faster than linearly**. We haven't picked a formula yet.
 
-## Collecting gold
+## Collecting souls
 
-Coins drop where a monster dies and stay there until they're collected. They never disappear.
+Souls drop where an attacker dies and stay there until they're collected. They never disappear.
 
 There are two ways to collect them:
 
-- **The player character**, moved with WASD. Gold it picks up counts **immediately**.
-- **Collector units**, bought like other units. Each one runs to the nearest coin, picking up any coins it walks over on the way, and keeps collecting until it carries **5 coins**, then brings them back to the castle. Gold they pick up only counts **once they bring it back to the castle**. Collectors don't interact with monsters at all: they can't be hit, knocked back or blocked. The theme still needs to explain why (see [Vision](vision.md#theme)).
+- **The player character**, moved with WASD. Souls picked up this way swirl to the castle on their own and count when they arrive, about a second later at most.
+- **Ghosts**, bought like other units. Each one runs to the nearest soul, picking up any souls it walks over on the way, and keeps collecting until it carries **5 souls**, then carries them back. Near the castle it releases them all, and they swirl in as a stream. Souls they pick up only count **once they arrive**. Ghosts don't interact with attackers at all: they can't be hit, knocked back or blocked. They're ghosts, after all.
 
-A run starts with only the player character collecting by hand. Buying collectors gradually automates collecting, so the run moves from active to idle and the screen gets busier as it goes on. Collecting by hand stays a little faster, because that gold counts right away.
+A run starts with only the player character collecting by hand. Buying ghosts gradually automates collecting, so the player has less to do by hand and the screen gets busier as it goes on. Collecting by hand stays a little faster, because those souls don't have to be carried home.
 
 ## Player character
 
-The player character is a melee unit that fights exactly like a knight (see [Combat](combat.md)). It has no HP, it's knocked back on collision, and it has the same recovery delay after dealing damage. The only differences are that the player steers it with WASD and that it collects coins.
+The player character is a melee unit that fights exactly like a death knight (see [Combat](combat.md)). It has no HP, it's knocked back on collision, and it has the same recovery delay after dealing damage. The only differences are that the player steers it with WASD and that it collects souls.
 
 ## Starting values
 
@@ -60,15 +61,27 @@ All numbers here are first guesses. We'll tune them once the game is playable.
 
 | Value | Start |
 |---|---|
-| Coins per collector trip | 5 |
+| Souls per ghost trip | 5 |
 | Thorns damage | 1 |
+
+## Thieves
+
+*Planned.* Some attackers go after the souls instead of the castle. **Priests** lay souls to rest: they stop at a distance and pray, and nearby souls slowly slither toward them. The priest keeps every soul that arrives.
+
+- It's the same motion as souls swirling to the castle, but slow and in the wrong direction, so it's easy to spot and there's time to react.
+- **Killing a priest releases every soul they took**, in one big burst. Letting a priest feast for a while is a gamble.
+- Priests swell and glow as they fill up, so it's clear which one is worth hunting.
+- Hitting a priest interrupts the prayer, and the souls stop where they are.
+- Later, priests could also pull souls out of the stream on its way to the castle.
 
 ## Ideas for later
 
-- Skills for the player character.
+- A second currency. Bones were considered and dropped for now: skeleton archers throw them, so it would be confusing if the bones on the ground weren't the ones to pick up.
+- Skills for the dark lord (see [Progression](progression.md#the-dark-lord)).
 
 ## Open questions
 
+- [ ] Can souls slithering toward a priest still be collected, or only won back by stopping the priest? We'll decide once we see it in action.
 - [ ] Which price formula should we use? (See the note below.)
 
 ### Note on price formulas

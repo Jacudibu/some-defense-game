@@ -4,7 +4,7 @@
 A third unit type that gathers coins on its own, so collecting gold slowly becomes idle.
 
 ## Context
-[Economy: Collecting gold](../../gdd/economy.md#collecting-gold). What collectors are in the theme is still open; they get a placeholder quad.
+[Economy: Collecting gold](../../gdd/economy.md#collecting-souls). What collectors are in the theme is still open; they get a placeholder quad.
 
 ## Scope
 ### Behavior

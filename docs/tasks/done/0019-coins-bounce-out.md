@@ -4,7 +4,7 @@
 Coins pop out of a dying monster and bounce a few times before they settle, so kills feel more rewarding.
 
 ## Context
-[Economy: Collecting gold](../../gdd/economy.md#collecting-gold). Until now, coins appeared lying still where the monster died.
+[Economy: Collecting gold](../../gdd/economy.md#collecting-souls). Until now, coins appeared lying still where the monster died.
 
 ## Scope
 ### Bounce

@@ -4,7 +4,7 @@
 The player steers a character with WASD that fights like a knight and picks up the gold that monsters drop.
 
 ## Context
-[Economy: Player character](../../gdd/economy.md#player-character), [Economy: Collecting gold](../../gdd/economy.md#collecting-gold).
+[Economy: Player character](../../gdd/economy.md#player-character), [Economy: Collecting gold](../../gdd/economy.md#collecting-souls).
 
 ## Scope
 ### Player character

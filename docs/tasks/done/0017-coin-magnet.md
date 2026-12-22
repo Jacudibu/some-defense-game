@@ -4,7 +4,7 @@
 The player character picks up coins from a little farther away, and gets two upgrades: a magnet that pulls nearby coins toward it, and movement speed.
 
 ## Context
-[Economy: Upgrades](../../gdd/economy.md#upgrades) and [Collecting gold](../../gdd/economy.md#collecting-gold).
+[Economy: Upgrades](../../gdd/economy.md#upgrades) and [Collecting gold](../../gdd/economy.md#collecting-souls).
 
 ## Scope
 ### Pickup range

@@ -68,6 +68,25 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0030 Monster kinds: red, green and blue slimes
 - 0031 Health bars above hurt monsters
 
-### Milestone 3: More units
+### Milestone 3: Becoming evil
 
-Not broken down into tasks yet: unit types that are unlocked during a run.
+Goal: the game looks and reads like the [dark lord setting](../gdd/vision.md#theme), with hardly any new mechanics.
+
+- 0032 Souls instead of gold
+- 0033 The undead army
+- 0034 Wildlife names
+- 0035 Kill counts
+- 0036 Unit biographies
+- 0037 Wave announcements
+- 0038 The newspaper
+- 0039 Swirling souls
+
+### Later milestones
+
+Not broken down into tasks yet, in the order we'd like to build them:
+
+1. **The ritual circle:** castle tiers built from simple shapes, the Slime King who unlocks the first one, and zooming out.
+2. **First humans:** villagers and stray dogs.
+3. **Zombie squads:** the upgrade that turns death knights into commanders, and faster collision checks for bigger swarms (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
+4. **Pacts and skills.**
+5. **Infamy.**

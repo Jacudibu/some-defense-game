@@ -13,6 +13,7 @@ Living documents describing what the game is. Edit them in place; Git history ke
 
 | Document | Status | Summary |
 |---|---|---|
-| [Vision](vision.md) | Draft | Pitch, core loop, units, look and pillars |
-| [Combat](combat.md) | Draft | Collision-based fighting, health, knockback, recovery delay, hit flash |
-| [Economy](economy.md) | Draft | Gold, buying units and castle upgrades, collecting coins |
+| [Vision](vision.md) | Draft | Pitch, core loop, units, look, theme and pillars |
+| [Combat](combat.md) | Draft | Collision-based fighting, monster kinds, commanders and underlings, kill counts |
+| [Economy](economy.md) | Draft | Souls, buying units and upgrades, collecting |
+| [Progression](progression.md) | Draft | Castle tiers and zoom, bosses, pacts, skills, infamy, storytelling |
