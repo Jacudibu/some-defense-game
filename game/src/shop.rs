@@ -2,6 +2,8 @@
 //! and upgrades at any time. Every purchase makes the next one of the same item more
 //! expensive. Each unit type has a column, with its upgrades below the unit's button.
 //!
+//! There's no limit on units, except for archers: the castle only has room for so many.
+//!
 //! Some items need a certain castle tier, and some tiers need a boss to be defeated first.
 //! Until then, their buttons say so.
 //!
@@ -186,11 +188,17 @@ fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Op
     }
 }
 
+/// How many archers the castle has room for.
+pub fn archer_spots(tier: CurrentTier) -> u32 {
+    tier.definition().archer_spots
+}
+
 /// What still has to happen before `item` can be bought at all, or `None` if it's unlocked.
 fn missing_requirement(
     item: ShopItem,
     tier: CurrentTier,
     defeated: &DefeatedBosses,
+    purchases: &Purchases,
 ) -> Option<String> {
     // These go on two lines, or they'd make their buttons too wide.
     if item == ShopItem::NextTier {
@@ -199,7 +207,12 @@ fn missing_requirement(
         return (!defeated.contains(boss)).then(|| format!("beat\n{name}"));
     }
     let required = item.required_tier();
-    (tier.0 < required).then(|| format!("needs\n{}", required.definition().name))
+    if tier.0 < required {
+        return Some(format!("needs\n{}", required.definition().name));
+    }
+    let archer = ShopItem::Unit(UnitKind::SkeletonArcher);
+    // Archers can't die, so all that were bought are still there.
+    (item == archer && purchases.bought(archer) >= archer_spots(tier)).then(|| "no room".into())
 }
 
 /// The player wants to buy something. It's only bought if it's unlocked and they can
@@ -287,7 +300,7 @@ fn buy(
         };
         if souls.0 < price
             || (item == ShopItem::Repair && !castle_repairable)
-            || missing_requirement(item, *tier, &defeated).is_some()
+            || missing_requirement(item, *tier, &defeated, &purchases).is_some()
         {
             continue;
         }
@@ -396,7 +409,14 @@ fn button_name(item: ShopItem) -> String {
 /// given `tier`. `cost` is its price, or what's still missing to unlock it.
 fn button_label(item: ShopItem, bought: u32, cost: &str, tier: CurrentTier) -> String {
     let name = match item {
-        ShopItem::Unit(kind) => format!("[{}] {}", kind.key_label(), kind.name()),
+        ShopItem::Unit(kind) => {
+            let name = format!("[{}] {}", kind.key_label(), kind.name());
+            if kind == UnitKind::SkeletonArcher && tier.0 >= kind.required_tier() {
+                format!("{name} {bought}/{}", archer_spots(tier))
+            } else {
+                name
+            }
+        }
         ShopItem::Upgrade(upgrade) if tier.0 < upgrade.required_tier() => {
             upgrade.name().to_string()
         }
@@ -452,7 +472,7 @@ fn update_shop_buttons(
             continue;
         };
         node.display = Display::Flex;
-        let missing = missing_requirement(item, *tier, &defeated);
+        let missing = missing_requirement(item, *tier, &defeated, &purchases);
         let affordable = souls.0 >= price
             && (item != ShopItem::Repair || castle_repairable)
             && missing.is_none();
@@ -879,6 +899,65 @@ mod tests {
         assert_eq!(
             app.world().resource::<CurrentTier>().0,
             Tier::FortifiedCircle
+        );
+    }
+
+    #[test]
+    fn the_castle_only_has_room_for_so_many_archers() {
+        let mut app = app_at(Tier::FortifiedCircle);
+        let archers = |app: &mut App| count::<With<SkeletonArcher>>(app);
+        let spots = Tier::FortifiedCircle.definition().archer_spots;
+        set_souls(&mut app, 1000);
+        app.update();
+        assert_eq!(
+            button_text(&mut app, UnitKind::SkeletonArcher),
+            (format!("[2] Skeleton archer 0/{spots}: 5 souls"), false)
+        );
+
+        // Even all at once.
+        for _ in 0..spots + 3 {
+            app.world_mut()
+                .write_message(Purchase(UnitKind::SkeletonArcher.into()));
+        }
+        app.update();
+        app.update();
+        assert_eq!(archers(&mut app), spots as usize);
+        assert_eq!(
+            button_text(&mut app, UnitKind::SkeletonArcher),
+            (
+                format!("[2] Skeleton archer {spots}/{spots}: no room"),
+                true
+            )
+        );
+        let before = souls(&app);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit2);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        assert_eq!(archers(&mut app), spots as usize);
+        assert_eq!(souls(&app), before);
+
+        app.insert_resource(CurrentTier(Tier::Tower));
+        app.update();
+        assert!(!button_text(&mut app, UnitKind::SkeletonArcher).1);
+        request(&mut app, UnitKind::SkeletonArcher);
+        assert_eq!(archers(&mut app), spots as usize + 1);
+
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+        set_souls(&mut app, 1000);
+        app.update();
+        let (label, disabled) = button_text(&mut app, UnitKind::SkeletonArcher);
+        assert!(
+            label.contains(&format!("0/{spots}")) && !disabled,
+            "{label}"
         );
     }
 }
