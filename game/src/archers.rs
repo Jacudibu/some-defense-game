@@ -53,7 +53,7 @@ pub const ARROW_GRAVITY: f32 = 20.0;
 pub const ARROW_RADIUS: f32 = 0.15;
 pub const ARROW_HEIGHT: f32 = 0.15;
 /// How long a missed arrow stays stuck in the ground.
-pub const STUCK_ARROW_LIFETIME: Duration = Duration::from_secs(4);
+pub const STUCK_ARROW_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const ARROW_COLOR: Color = Color::srgb(0.90, 0.88, 0.80);
 /// Arrows leave the bow this high above the archer's feet.
 const BOW_HEIGHT: f32 = 1.0;
@@ -515,8 +515,20 @@ mod tests {
     fn stuck_arrows_disappear_after_a_while() {
         let mut app = app();
         let arrow = landed_arrow(&mut app);
+        // Stuck arrows stay for minutes, so skip ahead in large steps: the largest Bevy
+        // allows by default.
+        let step = Duration::from_millis(250);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(step));
 
-        run_for(&mut app, STUCK_ARROW_LIFETIME + Duration::from_millis(100));
+        for _ in 0..STUCK_ARROW_LIFETIME.div_duration_f32(step) as u32 - 1 {
+            app.update();
+        }
+        assert!(
+            app.world().get_entity(arrow).is_ok(),
+            "still there just before"
+        );
+        app.update();
+        app.update();
 
         assert!(app.world().get_entity(arrow).is_err());
     }
