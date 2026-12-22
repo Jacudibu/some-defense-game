@@ -2,7 +2,8 @@
 //! unit's sprite, or a plain color for units without one.
 //!
 //! Adding [`UnitAppearance`] to an entity gives it two children:
-//! - a [`Billboard`] quad that always faces the camera, standing on the unit's position,
+//! - a [`Billboard`] quad that always faces the camera, standing upright on the unit's
+//!   position,
 //! - a flat, round shadow on the ground beneath it, which stays on the ground even when
 //!   the unit is above it.
 //!
@@ -256,37 +257,53 @@ fn spawn_visuals(
     }
 }
 
-/// Turns every billboard to face the camera.
+/// Stands every billboard upright, facing the camera.
 ///
-/// With an orthographic camera, facing the camera means being parallel to the screen,
-/// so every billboard gets the camera's rotation. Units themselves never rotate,
-/// so the billboard's local rotation is its rotation in the world.
+/// A quad parallel to the screen would lean back with the camera, and the top of a unit
+/// standing in front of the castle would sink into the wall. An upright quad doesn't, and
+/// stretched by how much the camera foreshortens upright things, it looks exactly the same
+/// on screen with an orthographic camera.
 fn face_camera(
     camera: Query<&Transform, (With<MainCamera>, Without<Billboard>)>,
+    units: Query<(&UnitAppearance, Option<&Lean>)>,
     mut billboards: Query<(&mut Transform, &ChildOf), With<Billboard>>,
-    leans: Query<&Lean>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
     for (mut transform, child_of) in &mut billboards {
-        let lean = leans.get(child_of.parent()).map_or(Quat::IDENTITY, |lean| {
-            lean_rotation(camera.rotation, lean.0)
-        });
-        transform.rotation = camera.rotation * lean;
+        let Ok((appearance, lean)) = units.get(child_of.parent()) else {
+            continue;
+        };
+        let (rotation, scale) =
+            upright_billboard(camera.rotation, appearance.size, lean.map(|lean| lean.0));
+        transform.rotation = rotation;
+        transform.scale = scale;
     }
 }
 
-/// The turn within the screen that points a billboard's top along `direction`, for a camera
-/// with rotation `camera`.
-fn lean_rotation(camera: Quat, direction: Vec3) -> Quat {
-    let on_screen = (camera.inverse() * direction).truncate();
-    if on_screen.length_squared() < 1e-8 {
-        return Quat::IDENTITY;
-    }
-    // Turning by `angle` around the screen's Z axis takes the billboard's top, (0, 1), to
+/// The rotation and scale of an upright billboard of `size` that looks, from a camera with
+/// rotation `camera`, like a quad parallel to the screen. With a `lean`, its top points
+/// along that direction in the world, as seen on screen.
+fn upright_billboard(camera: Quat, size: Vec2, lean: Option<Vec3>) -> (Quat, Vec3) {
+    let right = camera * Vec3::X;
+    let up = camera * Vec3::Y;
+    let toward_camera = (camera * Vec3::Z).with_y(0.0).normalize_or(Vec3::Z);
+    let facing = Quat::from_rotation_arc(Vec3::Z, toward_camera);
+    // How much shorter upright things look on screen than they are.
+    let foreshortening = up.y.max(0.05);
+
+    // Where the billboard's top points on screen, and where that is on the upright quad.
+    let on_screen = lean
+        .map(|lean| Vec2::new(lean.dot(right), lean.dot(up)))
+        .filter(|on_screen| on_screen.length_squared() > 1e-8)
+        .map_or(Vec2::Y, Vec2::normalize);
+    let upright = Vec2::new(on_screen.x, on_screen.y / foreshortening);
+    // Turning by `angle` around the quad's Z axis takes its top, (0, 1), to
     // (-sin angle, cos angle).
-    Quat::from_rotation_z((-on_screen.x).atan2(on_screen.y))
+    let angle = (-upright.x).atan2(upright.y);
+    let rotation = facing * Quat::from_rotation_z(angle);
+    (rotation, Vec3::new(size.x, size.y * upright.length(), 1.0))
 }
 
 /// Shows the flash material on flashing units, and their own color again once the flash ends.
@@ -416,25 +433,102 @@ mod tests {
         assert_eq!(has(|w, e| w.get::<Shadow>(e).is_some()), 1);
     }
 
-    #[test]
-    fn billboards_face_the_camera() {
-        let mut app = app();
+    fn camera_rotation(app: &mut App) -> Quat {
         app.world_mut()
-            .spawn((Transform::default(), appearance(Color::WHITE)));
-        app.update();
-        app.update();
-
-        let camera_rotation = app
-            .world_mut()
             .query_filtered::<&Transform, With<MainCamera>>()
             .single(app.world())
             .unwrap()
-            .rotation;
-        let mut billboards = app
+            .rotation
+    }
+
+    fn billboard(app: &App, unit: Entity) -> Entity {
+        let children = app.world().get::<Children>(unit).unwrap().to_vec();
+        children
+            .into_iter()
+            .find(|&c| app.world().get::<Billboard>(c).is_some())
+            .unwrap()
+    }
+
+    /// Where a point of the billboard's quad ends up in the world. The quad reaches from
+    /// -0.5 to 0.5 across and from 0 to 1 up.
+    fn quad_point(app: &App, billboard: Entity, point: Vec2) -> Vec3 {
+        app.world()
+            .get::<GlobalTransform>(billboard)
+            .unwrap()
+            .transform_point(point.extend(0.0))
+    }
+
+    #[test]
+    fn billboards_stand_upright_facing_the_camera() {
+        let mut app = app();
+        let unit = app
             .world_mut()
-            .query_filtered::<&Transform, With<Billboard>>();
-        for transform in billboards.iter(app.world()) {
-            assert_eq!(transform.rotation, camera_rotation);
+            .spawn((Transform::default(), appearance(Color::WHITE)))
+            .id();
+        app.update();
+        app.update();
+
+        let camera = camera_rotation(&mut app);
+        let rotation = app
+            .world()
+            .get::<Transform>(billboard(&app, unit))
+            .unwrap()
+            .rotation;
+        assert!((rotation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-5), "upright");
+        let toward_camera = (camera * Vec3::Z).with_y(0.0).normalize();
+        assert!(
+            (rotation * Vec3::Z).abs_diff_eq(toward_camera, 1e-5),
+            "facing the camera"
+        );
+    }
+
+    #[test]
+    fn upright_billboards_look_as_tall_on_screen_as_their_size() {
+        let mut app = app();
+        let unit = app
+            .world_mut()
+            .spawn((Transform::default(), appearance(Color::WHITE)))
+            .id();
+        app.update();
+        app.update();
+
+        let up = camera_rotation(&mut app) * Vec3::Y;
+        let billboard = billboard(&app, unit);
+        let bottom = quad_point(&app, billboard, Vec2::ZERO);
+        let top = quad_point(&app, billboard, Vec2::Y);
+        let height_on_screen = (top - bottom).dot(up);
+        assert!((height_on_screen - appearance(Color::WHITE).size.y).abs() < 1e-4);
+    }
+
+    #[test]
+    fn units_in_front_of_the_castle_stay_outside_its_wall() {
+        let mut app = app();
+        // Pressed against the wall on the side facing the camera.
+        let radius = crate::castle::CASTLE_RADIUS;
+        let unit = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(0.0, 0.0, radius + 0.5),
+                UnitAppearance {
+                    size: Vec2::new(1.0, 2.0),
+                    ..appearance(Color::WHITE)
+                },
+            ))
+            .id();
+        app.update();
+        app.update();
+
+        let billboard = billboard(&app, unit);
+        for corner in [
+            Vec2::new(-0.5, 0.0),
+            Vec2::new(0.5, 1.0),
+            Vec2::new(0.0, 1.0),
+        ] {
+            let point = quad_point(&app, billboard, corner);
+            assert!(
+                point.with_y(0.0).length() >= radius,
+                "{corner} is at {point}"
+            );
         }
     }
 
@@ -633,14 +727,18 @@ mod tests {
         app.update();
         app.update();
 
-        let children = app.world().get::<Children>(unit).unwrap().to_vec();
-        let billboard = children
-            .into_iter()
-            .find(|&c| app.world().get::<Billboard>(c).is_some())
-            .unwrap();
-        let rotation = app.world().get::<Transform>(billboard).unwrap().rotation;
+        let billboard = billboard(&app, unit);
+        let bottom = quad_point(&app, billboard, Vec2::ZERO);
+        let top = quad_point(&app, billboard, Vec2::Y);
         // The camera looks north, so leaning west points the top to the left of the screen.
-        let top = rotation * Vec3::Y;
-        assert!(top.abs_diff_eq(Vec3::NEG_X, 1e-4), "{top}");
+        let camera = camera_rotation(&mut app);
+        let on_screen = Vec2::new(
+            (top - bottom).dot(camera * Vec3::X),
+            (top - bottom).dot(camera * Vec3::Y),
+        );
+        assert!(
+            on_screen.normalize().abs_diff_eq(Vec2::NEG_X, 1e-4),
+            "{on_screen}"
+        );
     }
 }
