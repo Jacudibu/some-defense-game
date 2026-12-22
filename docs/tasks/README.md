@@ -62,6 +62,7 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0023 A sound when collectors unload
 - 0024 A cap on stuck arrows
 - 0025 Castle upgrades and repairs
+- 0027 Archers reload at slightly random speeds
 
 ### Milestone 3: More units
 

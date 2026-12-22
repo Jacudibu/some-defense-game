@@ -29,8 +29,11 @@ use crate::{
 
 /// Archers shoot at monsters up to this far away on the ground, in world units.
 pub const ARCHER_RANGE: f32 = 14.0;
-/// Time between two shots of the same archer.
+/// Average time between two shots of the same archer.
 pub const ARCHER_FIRE_INTERVAL: Duration = Duration::from_millis(1200);
+/// Each reload takes the average time times a random factor between 1 minus and 1 plus
+/// this, so archers don't shoot in lockstep.
+pub const ARCHER_FIRE_INTERVAL_VARIATION: f32 = 0.1;
 /// Walking speed along the wall, in world units per second.
 pub const ARCHER_PATROL_SPEED: f32 = 1.0;
 pub const ARCHER_RADIUS: f32 = 0.4;
@@ -250,6 +253,12 @@ fn shoot(
             time = flight_time(start, aim, speed);
         }
         commands.spawn(arrow(start, launch_velocity(start, aim, time), damage));
+        let variation = rng.random_range(
+            1.0 - ARCHER_FIRE_INTERVAL_VARIATION..=1.0 + ARCHER_FIRE_INTERVAL_VARIATION,
+        );
+        reload
+            .0
+            .set_duration(ARCHER_FIRE_INTERVAL.mul_f32(variation));
         reload.0.reset();
     }
 }
@@ -374,15 +383,21 @@ mod tests {
         assert_eq!(arrows(&mut app).len(), 1, "a ready bow shoots right away");
 
         // Without movement, arrows hang in the air, so every arrow shot is still there.
-        run_for(&mut app, ARCHER_FIRE_INTERVAL - FRAME * 3);
+        let shortest = ARCHER_FIRE_INTERVAL.mul_f32(1.0 - ARCHER_FIRE_INTERVAL_VARIATION);
+        let longest = ARCHER_FIRE_INTERVAL.mul_f32(1.0 + ARCHER_FIRE_INTERVAL_VARIATION);
+        run_for(&mut app, shortest - FRAME * 2);
         assert_eq!(
             arrows(&mut app).len(),
             1,
-            "no second shot before the interval"
+            "no second shot before the shortest interval"
         );
 
-        run_for(&mut app, FRAME * 4);
-        assert_eq!(arrows(&mut app).len(), 2, "second shot after the interval");
+        run_for(&mut app, longest - shortest + FRAME * 3);
+        assert_eq!(
+            arrows(&mut app).len(),
+            2,
+            "second shot by the longest interval"
+        );
     }
 
     #[test]
@@ -709,6 +724,30 @@ mod tests {
     }
 
     #[test]
+    fn reload_times_vary_a_little() {
+        let mut app = app();
+        spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
+        let archers: Vec<Entity> = (0..20)
+            .map(|i| app.world_mut().spawn(archer(i as f32 * 0.01, 0.0)).id())
+            .collect();
+        app.update();
+
+        let reloads: Vec<Duration> = archers
+            .iter()
+            .map(|&archer| app.world().get::<Reload>(archer).unwrap().0.duration())
+            .collect();
+        let shortest = ARCHER_FIRE_INTERVAL.mul_f32(1.0 - ARCHER_FIRE_INTERVAL_VARIATION);
+        let longest = ARCHER_FIRE_INTERVAL.mul_f32(1.0 + ARCHER_FIRE_INTERVAL_VARIATION);
+        assert!(
+            reloads
+                .iter()
+                .all(|reload| (shortest..=longest).contains(reload))
+        );
+        let spread = *reloads.iter().max().unwrap() - *reloads.iter().min().unwrap();
+        assert!(spread > ARCHER_FIRE_INTERVAL / 10, "{reloads:?}");
+    }
+
+    #[test]
     fn fire_rate_upgrades_make_archers_shoot_more_often() {
         let duration = ARCHER_FIRE_INTERVAL * 10;
         let mut base = app();
@@ -717,9 +756,10 @@ mod tests {
         set_level(&mut upgraded, Upgrade::ArcherFireRate, 5);
         let upgraded_shots = shots_in(&mut upgraded, duration);
 
-        // 50% faster: about 15 shots instead of 10, plus the first shot right away.
-        assert!((10..=11).contains(&base_shots), "{base_shots}");
-        assert!(upgraded_shots >= 15, "{upgraded_shots}");
+        // 50% faster: about 15 shots instead of 10, plus the first shot right away. Reloads
+        // vary a little, so the counts do too.
+        assert!((9..=12).contains(&base_shots), "{base_shots}");
+        assert!(upgraded_shots >= 14, "{upgraded_shots}");
     }
 
     #[test]
