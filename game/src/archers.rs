@@ -2,7 +2,8 @@
 //!
 //! Archers stand on top of the castle wall and walk along it. Whenever their bow is ready and
 //! a monster is in range, they shoot an arrow in an arc, aimed at where the monster will be
-//! when the arrow comes down. Arrows only hit what they pass through on the way down
+//! when the arrow comes down. Arrows fly at about the same speed along the ground, whatever
+//! the distance, with a little random variation. Arrows only hit what they pass through on the way down
 //! (see ADR 0002). Arrows point along their flight, with their tip at their position. Arrows
 //! that miss stick in the ground for a while, tip first, and no longer hit anything.
 
@@ -45,9 +46,14 @@ pub const ARROW_DAMAGE: f32 = 1.0;
 pub const ARROW_DAMAGE_PER_LEVEL: f32 = 1.0;
 /// How far an arrow pushes the monster it hits, in world units.
 pub const ARROW_KNOCKBACK: f32 = 1.0;
-/// Every arrow takes this long from the bow to its target, however far away the target is.
-/// Far shots fly faster and higher.
-pub const ARROW_FLIGHT_TIME: Duration = Duration::from_millis(900);
+/// How fast arrows fly along the ground, in world units per second, however far away the
+/// target is. Far shots take longer and fly higher.
+pub const ARROW_SPEED: f32 = 14.0;
+/// Each arrow's speed is the base speed times a random factor between 1 minus and 1 plus
+/// this.
+pub const ARROW_SPEED_VARIATION: f32 = 0.1;
+/// Even point-blank shots stay in the air at least this long, so they still arc a little.
+const MIN_FLIGHT_TIME: f32 = 0.1;
 /// Downward acceleration of arrows, in world units per second squared.
 pub const ARROW_GRAVITY: f32 = 20.0;
 pub const ARROW_RADIUS: f32 = 0.15;
@@ -144,10 +150,14 @@ pub fn arrow(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
     )
 }
 
-/// The velocity that takes an arrow from `from` to `to` in [`ARROW_FLIGHT_TIME`],
-/// falling under [`ARROW_GRAVITY`] on the way.
-pub fn launch_velocity(from: Vec3, to: Vec3) -> Vec3 {
-    let time = ARROW_FLIGHT_TIME.as_secs_f32();
+/// How long an arrow flying at `speed` along the ground takes from `from` to `to`.
+pub fn flight_time(from: Vec3, to: Vec3, speed: f32) -> f32 {
+    ((to - from).with_y(0.0).length() / speed).max(MIN_FLIGHT_TIME)
+}
+
+/// The velocity that takes an arrow from `from` to `to` in `time` seconds, falling under
+/// [`ARROW_GRAVITY`] on the way.
+pub fn launch_velocity(from: Vec3, to: Vec3, time: f32) -> Vec3 {
     let horizontal = (to - from).with_y(0.0) / time;
     let vertical = (to.y - from.y + 0.5 * ARROW_GRAVITY * time * time) / time;
     horizontal.with_y(vertical)
@@ -190,6 +200,7 @@ fn shoot(
     mut archers: Query<(&Transform, &mut Reload), With<Archer>>,
     monsters: Query<(&Transform, Option<&Velocity>), With<Monster>>,
     purchases: Option<Res<Purchases>>,
+    mut rng: ResMut<GameRng>,
 ) {
     let purchases = purchases.as_deref();
     // A higher fire rate makes bows reload faster.
@@ -218,12 +229,20 @@ fn shoot(
             continue;
         };
 
-        // Aim at the middle of the monster, where it will be when the arrow arrives.
-        let aim = position
-            + velocity.with_y(0.0) * ARROW_FLIGHT_TIME.as_secs_f32()
-            + Vec3::Y * MONSTER_HEIGHT / 2.0;
+        // Aim at the middle of the monster, where it will be when the arrow arrives. Where
+        // that is depends on how long the arrow flies, which depends on where it's aimed, so
+        // the aim is refined a few times.
+        let speed = ARROW_SPEED
+            * rng.random_range(1.0 - ARROW_SPEED_VARIATION..=1.0 + ARROW_SPEED_VARIATION);
         let start = archer + Vec3::Y * BOW_HEIGHT;
-        commands.spawn(arrow(start, launch_velocity(start, aim), damage));
+        let middle = position + Vec3::Y * MONSTER_HEIGHT / 2.0;
+        let mut aim = middle;
+        let mut time = flight_time(start, aim, speed);
+        for _ in 0..3 {
+            aim = middle + velocity.with_y(0.0) * time;
+            time = flight_time(start, aim, speed);
+        }
+        commands.spawn(arrow(start, launch_velocity(start, aim, time), damage));
         reload.0.reset();
     }
 }
@@ -362,6 +381,47 @@ mod tests {
     }
 
     #[test]
+    fn arrows_fly_at_the_same_speed_whatever_the_distance() {
+        let from = Vec3::new(0.0, 4.0, 0.0);
+        for distance in [3.0, 8.0, 14.0] {
+            let to = Vec3::new(distance, 0.6, 0.0);
+            let time = flight_time(from, to, ARROW_SPEED);
+            let velocity = launch_velocity(from, to, time);
+            assert!((velocity.with_y(0.0).length() - ARROW_SPEED).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn arrow_speeds_vary_a_little() {
+        let mut app = app();
+        spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
+        for i in 0..20 {
+            app.world_mut().spawn(archer(i as f32 * 0.01, 0.0));
+        }
+        app.update();
+
+        let speeds: Vec<f32> = app
+            .world_mut()
+            .query_filtered::<&Velocity, With<Arrow>>()
+            .iter(app.world())
+            .map(|velocity| velocity.0.with_y(0.0).length())
+            .collect();
+        assert_eq!(speeds.len(), 20);
+        let range = ARROW_SPEED * (1.0 - ARROW_SPEED_VARIATION) - 1e-3
+            ..=ARROW_SPEED * (1.0 + ARROW_SPEED_VARIATION) + 1e-3;
+        assert!(
+            speeds.iter().all(|speed| range.contains(speed)),
+            "{speeds:?}"
+        );
+        let lowest = speeds.iter().copied().fold(f32::MAX, f32::min);
+        let highest = speeds.iter().copied().fold(f32::MIN, f32::max);
+        assert!(
+            highest - lowest > ARROW_SPEED * ARROW_SPEED_VARIATION,
+            "{speeds:?}"
+        );
+    }
+
+    #[test]
     fn arrows_land_on_a_standing_monster() {
         let mut app = app();
         app.add_plugins(MovementPlugin);
@@ -394,7 +454,9 @@ mod tests {
         let monster = spawn_monster(&mut app, Vec3::new(10.0, 0.0, -4.0));
         app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
 
-        run_for(&mut app, ARROW_FLIGHT_TIME + Duration::from_millis(200));
+        // The slowest arrow's flight to the edge of the range, and a little more.
+        let longest = ARCHER_RANGE / (ARROW_SPEED * (1.0 - ARROW_SPEED_VARIATION));
+        run_for(&mut app, Duration::from_secs_f32(longest + 0.2));
 
         let health = app.world().get::<Health>(monster).unwrap().0;
         assert_eq!(health, MONSTER_HEALTH - ARROW_DAMAGE);

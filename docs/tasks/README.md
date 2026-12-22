@@ -50,6 +50,7 @@ Goal: collectors automate gathering gold, and upgrades give gold a second use be
 - 0017 Player upgrades and a larger pickup range
 - 0018 Missed arrows stick in the ground
 - 0019 Coins bounce out of monsters
+- 0020 Arrows fly at a constant speed
 
 More tasks may join as we play.
 
