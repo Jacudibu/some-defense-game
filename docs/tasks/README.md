@@ -66,6 +66,7 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0028 Unit names, ages and an info panel
 - 0029 A tidier unit panel
 - 0030 Monster kinds: red, green and blue slimes
+- 0031 Health bars above hurt monsters
 
 ### Milestone 3: More units
 

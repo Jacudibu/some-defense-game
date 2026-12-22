@@ -8,7 +8,7 @@ use crate::{
     GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
     collision::{Collider, Side},
-    combat::{Health, KnockbackPower},
+    combat::{Health, KnockbackPower, MaxHealth},
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::Velocity,
@@ -41,6 +41,7 @@ pub fn monster(kind: MonsterKind, position: Vec3) -> impl Bundle {
         },
         Side::Monster,
         Health(definition.health),
+        MaxHealth(definition.health),
         KnockbackPower(definition.knockback),
         Velocity::default(),
     )

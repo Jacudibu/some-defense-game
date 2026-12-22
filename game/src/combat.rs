@@ -19,6 +19,11 @@ use crate::{
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Health(pub f32);
 
+/// The most hit points a monster can have, the ones it starts with. Monsters with this get
+/// a health bar once they've lost some.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct MaxHealth(pub f32);
+
 /// Damage a player unit deals per hit.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Damage(pub f32);

@@ -12,6 +12,7 @@ pub mod collision;
 pub mod combat;
 pub mod game_over;
 pub mod gold;
+pub mod health_bars;
 pub mod knights;
 pub mod monster_kinds;
 pub mod monsters;
@@ -37,6 +38,7 @@ impl Plugin for GamePlugin {
             scene::ScenePlugin,
             movement::MovementPlugin,
             billboard::BillboardPlugin,
+            health_bars::HealthBarsPlugin,
             collision::CollisionPlugin,
             combat::CombatPlugin,
             castle::CastlePlugin,

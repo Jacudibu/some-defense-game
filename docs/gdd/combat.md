@@ -46,6 +46,7 @@ Archers don't use this delay. They fire at their own **fire rate**, which is a s
 - There are no attack animations. Characters are billboard sprites that walk around.
 - **A unit that gets hit briefly flashes.** Together with the knockback, that is the visual feedback for every hit.
 - **The castle flashes and shakes a little** when a monster hits it.
+- **Hurt monsters show a health bar** above them. Monsters at full health show none, so fresh waves don't clutter the screen.
 
 ## Tuning
 
