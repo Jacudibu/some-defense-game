@@ -1,4 +1,4 @@
-//! Sound effects: a hit sound for every hit, and a coin sound for every coin the player
+//! Sound effects: a hit sound for every hit, and a soul sound for every soul the player
 //! picks up and for every haul a collector brings to the castle. Each sound plays at a slightly random pitch, so repeated sounds don't feel mechanical.
 
 use bevy::prelude::*;
@@ -6,7 +6,7 @@ use rand::RngExt;
 
 use crate::{
     GameSystems, collectors::HaulUnloaded, combat::HitLanded, configure_game_systems,
-    gold::CoinCollected, random::GameRng,
+    random::GameRng, souls::SoulCollected,
 };
 
 /// Sounds play at a random speed between 1 minus and 1 plus this. Playing faster also
@@ -17,7 +17,7 @@ pub const PITCH_VARIATION: f32 = 0.1;
 #[derive(Resource, Debug, Clone)]
 pub struct Sounds {
     pub hit: Handle<AudioSource>,
-    pub coin: Handle<AudioSource>,
+    pub soul: Handle<AudioSource>,
 }
 
 /// Marks an entity that plays a sound effect. It despawns itself when the sound ends.
@@ -30,7 +30,7 @@ impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<HitLanded>()
-            .add_message::<CoinCollected>()
+            .add_message::<SoulCollected>()
             .add_message::<HaulUnloaded>()
             .add_systems(Startup, load_sounds)
             .add_systems(Update, play_sounds.after(GameSystems::Feedback));
@@ -53,7 +53,7 @@ fn load_sounds(
     };
     commands.insert_resource(Sounds {
         hit: assets.load("sounds/hit.ogg"),
-        coin: assets.load("sounds/coin.ogg"),
+        soul: assets.load("sounds/coin.ogg"),
     });
 }
 
@@ -62,7 +62,7 @@ fn play_sounds(
     sounds: Option<Res<Sounds>>,
     mut rng: ResMut<GameRng>,
     mut hits: MessageReader<HitLanded>,
-    mut coins: MessageReader<CoinCollected>,
+    mut souls: MessageReader<SoulCollected>,
     mut hauls: MessageReader<HaulUnloaded>,
 ) {
     let Some(sounds) = sounds else {
@@ -71,9 +71,9 @@ fn play_sounds(
     let to_play = hits
         .read()
         .map(|_| &sounds.hit)
-        .chain(coins.read().map(|_| &sounds.coin))
-        // For now, collectors unloading use the coin sound too, once per trip.
-        .chain(hauls.read().map(|_| &sounds.coin));
+        .chain(souls.read().map(|_| &sounds.soul))
+        // For now, collectors unloading use the soul sound too, once per trip.
+        .chain(hauls.read().map(|_| &sounds.soul));
     for sound in to_play {
         let speed = rng.random_range(1.0 - PITCH_VARIATION..=1.0 + PITCH_VARIATION);
         commands.spawn((
@@ -95,7 +95,7 @@ mod tests {
         app.insert_resource(GameRng::seeded(2))
             .insert_resource(Sounds {
                 hit: uuid_handle!("6c1bd3a8-3d4f-4f5e-9d3a-2a1f6a7b8c01"),
-                coin: uuid_handle!("6c1bd3a8-3d4f-4f5e-9d3a-2a1f6a7b8c02"),
+                soul: uuid_handle!("6c1bd3a8-3d4f-4f5e-9d3a-2a1f6a7b8c02"),
             })
             .add_plugins((MinimalPlugins, SoundsPlugin));
         app.update();
@@ -127,33 +127,33 @@ mod tests {
     }
 
     #[test]
-    fn picking_up_a_coin_plays_the_coin_sound() {
+    fn picking_up_a_soul_plays_the_soul_sound() {
         let mut app = app();
-        app.world_mut().write_message(CoinCollected);
+        app.world_mut().write_message(SoulCollected);
         app.update();
 
-        let coin = app.world().resource::<Sounds>().coin.clone();
+        let soul = app.world().resource::<Sounds>().soul.clone();
         assert_eq!(
             playing(&mut app)
                 .into_iter()
                 .map(|(sound, _)| sound)
                 .collect::<Vec<_>>(),
-            vec![coin]
+            vec![soul]
         );
     }
 
     #[test]
-    fn collectors_unloading_play_the_coin_sound_once() {
+    fn collectors_unloading_play_the_soul_sound_once() {
         let mut app = app();
-        app.world_mut().write_message(HaulUnloaded { coins: 5 });
+        app.world_mut().write_message(HaulUnloaded { souls: 5 });
         app.update();
 
-        let coin = app.world().resource::<Sounds>().coin.clone();
+        let soul = app.world().resource::<Sounds>().soul.clone();
         let playing: Vec<_> = playing(&mut app)
             .into_iter()
             .map(|(sound, _)| sound)
             .collect();
-        assert_eq!(playing, vec![coin]);
+        assert_eq!(playing, vec![soul]);
     }
 
     #[test]

@@ -66,13 +66,13 @@ pub struct MonsterKilled {
     pub position: Vec3,
     /// The direction the killing blow would have knocked the monster, along the ground.
     pub direction: Vec3,
-    /// How many coins it drops.
-    pub coins: u32,
+    /// How many souls it drops.
+    pub souls: u32,
 }
 
-/// How many coins a monster of `kind` drops. Monsters without a kind drop one.
-pub fn coins_dropped(kind: Option<&MonsterKind>) -> u32 {
-    kind.map_or(1, |kind| kind.definition().coins)
+/// How many souls a monster of `kind` drops. Monsters without a kind drop one.
+pub fn souls_dropped(kind: Option<&MonsterKind>) -> u32 {
+    kind.map_or(1, |kind| kind.definition().souls)
 }
 
 pub struct CombatPlugin;
@@ -170,7 +170,7 @@ fn resolve_collisions(
             killed.write(MonsterKilled {
                 position: monster_transform.translation,
                 direction,
-                coins: coins_dropped(kind),
+                souls: souls_dropped(kind),
             });
         } else {
             commands
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn a_killed_monster_reports_the_coins_of_its_kind() {
+    fn a_killed_monster_reports_the_souls_of_its_kind() {
         let mut app = app();
         spawn_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 1.0);
@@ -336,7 +336,7 @@ mod tests {
 
         let killed = &app.world().resource::<Killed>().0;
         assert_eq!(killed.len(), 1);
-        assert_eq!(killed[0].coins, 3);
+        assert_eq!(killed[0].souls, 3);
     }
 
     #[test]
@@ -353,7 +353,7 @@ mod tests {
             vec![MonsterKilled {
                 position: Vec3::new(0.5, 0.0, 0.0),
                 direction: Vec3::X,
-                coins: 1,
+                souls: 1,
             }]
         );
     }

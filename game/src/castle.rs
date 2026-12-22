@@ -19,7 +19,7 @@ use crate::{
     GameState, GameSystems,
     billboard::HitFlash,
     collision::{Collider, Collision, Side},
-    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering, coins_dropped},
+    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering, souls_dropped},
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::Knockback,
@@ -277,7 +277,7 @@ fn resolve_castle_hits(
                 killed.write(MonsterKilled {
                     position: monster_transform.translation,
                     direction,
-                    coins: coins_dropped(kind),
+                    souls: souls_dropped(kind),
                 });
             } else {
                 commands
@@ -630,7 +630,7 @@ mod tests {
             .iter_current_update_messages()
             .copied()
             .collect();
-        assert_eq!(kills.len(), 1, "it drops its coin like any other");
+        assert_eq!(kills.len(), 1, "it drops its soul like any other");
         assert!(kills[0].direction.x > 0.9, "knocked away from the castle");
     }
 

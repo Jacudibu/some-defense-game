@@ -16,8 +16,10 @@ Each item names the file it should go in and what the game uses in the meantime.
 - [ ] Archer: `sprites/archer.png`, a teal quad for now
 - [ ] Collector: `sprites/collector.png`, a pale blue quad for now
 - [ ] Arrow: `sprites/arrow.png`, a thin pale quad for now. It's drawn pointing up, with its tip at the bottom edge.
+- [ ] Soul: `sprites/soul.png`, the old coin sprite (`coin.png`) with a ghostly tint for now. It's drawn 30 pixels wide in a 64 pixel sprite.
 
 ## Sounds
 
+- [ ] Collecting a soul: `sounds/soul.ogg`, the old coin sound (`coin.ogg`) for now
 - [ ] Castle hit: `sounds/castle_hit.ogg`, the hit sound for now
-- [ ] Collector unloading at the castle: `sounds/unload.ogg`, the coin sound for now
+- [ ] Collector unloading at the castle: `sounds/unload.ogg`, the same sound as collecting a soul for now

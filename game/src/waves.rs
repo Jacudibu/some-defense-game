@@ -44,7 +44,7 @@ pub fn spawn_distance(direction: Vec3, visible_half_size: Option<Vec2>) -> f32 {
 
 /// How many monsters wave `wave` brings. Waves start at 1.
 ///
-/// The first waves are small, so the player has time to collect gold and buy defenders.
+/// The first waves are small, so the player has time to collect souls and buy defenders.
 /// The quadratic part makes later waves grow faster and faster.
 pub fn monsters_in_wave(wave: u32) -> u32 {
     2 + wave + wave * wave / 4

@@ -20,9 +20,9 @@ use crate::{
     castle::CastleHealth,
     collectors::collector,
     configure_game_systems,
-    gold::Gold,
     knights::{GATE_COUNT, gate_position, knight},
     random::GameRng,
+    souls::Souls,
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -208,7 +208,7 @@ fn buy_with_button(
 fn buy(
     mut commands: Commands,
     mut requests: MessageReader<Purchase>,
-    mut gold: ResMut<Gold>,
+    mut souls: ResMut<Souls>,
     mut purchases: ResMut<Purchases>,
     mut rng: ResMut<GameRng>,
     castles: Query<&CastleHealth>,
@@ -217,10 +217,10 @@ fn buy(
     let castle_repairable = can_repair(&castles);
     for Purchase(item) in requests.read().copied() {
         let price = purchases.price(item);
-        if gold.0 < price || (item == ShopItem::Repair && !castle_repairable) {
+        if souls.0 < price || (item == ShopItem::Repair && !castle_repairable) {
             continue;
         }
-        gold.0 -= price;
+        souls.0 -= price;
         *purchases.0.entry(item).or_default() += 1;
         bought.write(Bought(item));
         let ShopItem::Unit(kind) = item else {
@@ -312,11 +312,11 @@ fn button_name(item: ShopItem) -> String {
 /// What a button says, for an item that costs `price` and was bought `bought` times.
 fn button_label(item: ShopItem, bought: u32, price: u32) -> String {
     match item {
-        ShopItem::Unit(kind) => format!("[{}] {}: {} gold", kind.key_label(), kind.name(), price),
+        ShopItem::Unit(kind) => format!("[{}] {}: {} souls", kind.key_label(), kind.name(), price),
         ShopItem::Upgrade(upgrade) => {
-            format!("{} lv. {}: {} gold", upgrade.name(), bought + 1, price)
+            format!("{} lv. {}: {} souls", upgrade.name(), bought + 1, price)
         }
-        ShopItem::Repair => format!("Repair +{}: {} gold", crate::castle::REPAIR_AMOUNT, price),
+        ShopItem::Repair => format!("Repair +{}: {} souls", crate::castle::REPAIR_AMOUNT, price),
     }
 }
 
@@ -329,7 +329,7 @@ fn can_repair(castles: &Query<&CastleHealth>) -> bool {
 /// the repair button while the castle is at full health.
 fn update_shop_buttons(
     mut commands: Commands,
-    gold: Res<Gold>,
+    souls: Res<Souls>,
     purchases: Res<Purchases>,
     mut buttons: Query<(
         Entity,
@@ -342,14 +342,14 @@ fn update_shop_buttons(
     castles: Query<&CastleHealth>,
     changed_castles: Query<(), Changed<CastleHealth>>,
 ) {
-    if !gold.is_changed() && !purchases.is_changed() && changed_castles.is_empty() {
+    if !souls.is_changed() && !purchases.is_changed() && changed_castles.is_empty() {
         return;
     }
     let castle_repairable = can_repair(&castles);
     for (button, shop_button, children, mut background, disabled) in &mut buttons {
         let item = shop_button.0;
         let price = purchases.price(item);
-        let affordable = gold.0 >= price && (item != ShopItem::Repair || castle_repairable);
+        let affordable = souls.0 >= price && (item != ShopItem::Repair || castle_repairable);
 
         if affordable && disabled {
             commands.entity(button).remove::<InteractionDisabled>();
@@ -379,25 +379,25 @@ fn update_shop_buttons(
 mod tests {
     use super::*;
     use crate::{
-        archers::Archer, game_over::GameOverPlugin, gold::GoldPlugin, knights::Knight,
+        archers::Archer, game_over::GameOverPlugin, knights::Knight, souls::SoulsPlugin,
         waves::WavesPlugin,
     };
 
     fn app() -> App {
         let mut app = App::new();
         app.insert_resource(GameRng::seeded(9))
-            .add_plugins((MinimalPlugins, GoldPlugin, ShopPlugin))
+            .add_plugins((MinimalPlugins, SoulsPlugin, ShopPlugin))
             .init_resource::<ButtonInput<KeyCode>>();
         app.update();
         app
     }
 
-    fn set_gold(app: &mut App, gold: u32) {
-        app.world_mut().resource_mut::<Gold>().0 = gold;
+    fn set_souls(app: &mut App, souls: u32) {
+        app.world_mut().resource_mut::<Souls>().0 = souls;
     }
 
-    fn gold(app: &App) -> u32 {
-        app.world().resource::<Gold>().0
+    fn souls(app: &App) -> u32 {
+        app.world().resource::<Souls>().0
     }
 
     fn count<F: bevy::ecs::query::QueryFilter>(app: &mut App) -> usize {
@@ -444,16 +444,16 @@ mod tests {
     }
 
     #[test]
-    fn buying_deducts_gold_spawns_the_unit_and_raises_its_price() {
+    fn buying_deducts_souls_spawns_the_unit_and_raises_its_price() {
         let mut app = app();
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
 
         for kind in UnitKind::ALL {
             request(&mut app, kind);
         }
 
         let spent: u32 = UnitKind::ALL.iter().map(|kind| kind.base_price()).sum();
-        assert_eq!(gold(&app), 100 - spent);
+        assert_eq!(souls(&app), 100 - spent);
         assert_eq!(count::<With<Knight>>(&mut app), 1);
         assert_eq!(count::<With<Archer>>(&mut app), 1);
         assert_eq!(count::<With<crate::collectors::Collector>>(&mut app), 1);
@@ -466,13 +466,13 @@ mod tests {
     }
 
     #[test]
-    fn a_purchase_without_enough_gold_does_nothing() {
+    fn a_purchase_without_enough_souls_does_nothing() {
         let mut app = app();
-        set_gold(&mut app, UnitKind::Knight.base_price() - 1);
+        set_souls(&mut app, UnitKind::Knight.base_price() - 1);
 
         request(&mut app, UnitKind::Knight);
 
-        assert_eq!(gold(&app), UnitKind::Knight.base_price() - 1);
+        assert_eq!(souls(&app), UnitKind::Knight.base_price() - 1);
         assert_eq!(count::<With<Knight>>(&mut app), 0);
         assert_eq!(
             app.world().resource::<Purchases>().bought(UnitKind::Knight),
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn number_keys_buy_units() {
         let mut app = app();
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
 
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -497,13 +497,13 @@ mod tests {
     fn buttons_show_prices_and_are_disabled_when_unaffordable() {
         let mut app = app();
 
-        set_gold(&mut app, 0);
+        set_souls(&mut app, 0);
         app.update();
         let (text, disabled) = button_text(&mut app, UnitKind::Knight);
-        assert_eq!(text, "[1] Knight: 3 gold");
+        assert_eq!(text, "[1] Knight: 3 souls");
         assert!(disabled);
 
-        set_gold(&mut app, UnitKind::Knight.base_price());
+        set_souls(&mut app, UnitKind::Knight.base_price());
         app.update();
         let (_, disabled) = button_text(&mut app, UnitKind::Knight);
         assert!(!disabled);
@@ -515,11 +515,11 @@ mod tests {
     fn buying_an_upgrade_raises_its_level_and_price() {
         let mut app = app();
         let upgrade = Upgrade::KnightDamage;
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
 
         request(&mut app, upgrade);
 
-        assert_eq!(gold(&app), 100 - upgrade.base_price());
+        assert_eq!(souls(&app), 100 - upgrade.base_price());
         let purchases = app.world().resource::<Purchases>();
         assert_eq!(crate::upgrades::level(Some(purchases), upgrade), 1);
         assert_eq!(purchases.price(upgrade), price(upgrade, 1));
@@ -527,14 +527,14 @@ mod tests {
     }
 
     #[test]
-    fn an_upgrade_without_enough_gold_does_nothing() {
+    fn an_upgrade_without_enough_souls_does_nothing() {
         let mut app = app();
         let upgrade = Upgrade::KnightSpeed;
-        set_gold(&mut app, upgrade.base_price() - 1);
+        set_souls(&mut app, upgrade.base_price() - 1);
 
         request(&mut app, upgrade);
 
-        assert_eq!(gold(&app), upgrade.base_price() - 1);
+        assert_eq!(souls(&app), upgrade.base_price() - 1);
         assert_eq!(app.world().resource::<Purchases>().bought(upgrade), 0);
     }
 
@@ -542,12 +542,12 @@ mod tests {
     fn upgrade_buttons_show_the_next_level_and_its_price() {
         let mut app = app();
         let upgrade = Upgrade::KnightSpeed;
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
         request(&mut app, upgrade);
         app.update();
 
         let (text, disabled) = button_text(&mut app, upgrade);
-        assert_eq!(text, format!("Speed lv. 2: {} gold", price(upgrade, 1)));
+        assert_eq!(text, format!("Speed lv. 2: {} souls", price(upgrade, 1)));
         assert!(!disabled);
     }
 
@@ -555,7 +555,7 @@ mod tests {
     fn a_new_run_resets_prices() {
         let mut app = app();
         app.add_plugins((WavesPlugin, GameOverPlugin));
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
         request(&mut app, UnitKind::Knight);
         request(&mut app, Upgrade::KnightSpeed);
 
@@ -591,7 +591,7 @@ mod tests {
     fn a_damaged_castle_can_be_repaired() {
         let mut app = app();
         spawn_castle_with_health(&mut app, 5.0);
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
         app.update();
         assert!(
             !button_text(&mut app, ShopItem::Repair).1,
@@ -600,7 +600,7 @@ mod tests {
 
         request(&mut app, ShopItem::Repair);
 
-        assert_eq!(gold(&app), 100 - REPAIR_BASE_PRICE);
+        assert_eq!(souls(&app), 100 - REPAIR_BASE_PRICE);
         assert_eq!(
             app.world().resource::<Purchases>().bought(ShopItem::Repair),
             1
@@ -611,7 +611,7 @@ mod tests {
     fn a_castle_at_full_health_cant_be_repaired() {
         let mut app = app();
         spawn_castle_with_health(&mut app, crate::castle::CASTLE_MAX_HEALTH);
-        set_gold(&mut app, 100);
+        set_souls(&mut app, 100);
         app.update();
         assert!(
             button_text(&mut app, ShopItem::Repair).1,
@@ -620,6 +620,6 @@ mod tests {
 
         request(&mut app, ShopItem::Repair);
 
-        assert_eq!(gold(&app), 100, "no gold spent");
+        assert_eq!(souls(&app), 100, "no souls spent");
     }
 }

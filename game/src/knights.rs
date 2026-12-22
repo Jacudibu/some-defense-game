@@ -385,8 +385,8 @@ mod tests {
     }
 
     fn upgrade(app: &mut App, upgrade: Upgrade, levels: u32) {
-        let mut gold = app.world_mut().resource_mut::<crate::gold::Gold>();
-        gold.0 += 10_000;
+        let mut souls = app.world_mut().resource_mut::<crate::souls::Souls>();
+        souls.0 += 10_000;
         for _ in 0..levels {
             app.world_mut()
                 .write_message(crate::shop::Purchase(upgrade.into()));
@@ -396,7 +396,7 @@ mod tests {
 
     fn app_with_shop() -> App {
         let mut app = app();
-        app.add_plugins((crate::gold::GoldPlugin, crate::shop::ShopPlugin));
+        app.add_plugins((crate::souls::SoulsPlugin, crate::shop::ShopPlugin));
         app.update();
         app
     }

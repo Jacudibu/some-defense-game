@@ -11,7 +11,6 @@ pub mod collectors;
 pub mod collision;
 pub mod combat;
 pub mod game_over;
-pub mod gold;
 pub mod health_bars;
 pub mod knights;
 pub mod monster_kinds;
@@ -21,6 +20,7 @@ pub mod player;
 pub mod random;
 pub mod scene;
 pub mod shop;
+pub mod souls;
 pub mod sounds;
 pub mod unit_info;
 pub mod unit_sizes;
@@ -52,7 +52,7 @@ impl Plugin for GamePlugin {
             knights::KnightsPlugin,
             archers::ArchersPlugin,
             collectors::CollectorsPlugin,
-            gold::GoldPlugin,
+            souls::SoulsPlugin,
             shop::ShopPlugin,
             sounds::SoundsPlugin,
             unit_info::UnitInfoPlugin,
@@ -87,7 +87,7 @@ pub enum GameState {
     GameOver,
 }
 
-/// Marks a unit: the player character, a defender or a monster. Coins and arrows aren't
+/// Marks a unit: the player character, a defender or a monster. Souls and arrows aren't
 /// units. Units get a random size and a name when they appear.
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct Unit;

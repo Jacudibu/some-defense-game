@@ -1,6 +1,6 @@
 //! Every [`Unit`] gets a slightly random size when it appears, so crowds look less like
 //! copies of one another. The size applies to the whole unit: its billboard, its shadow and
-//! its collider, if it has one. Coins and arrows aren't units, so they keep their size.
+//! its collider, if it has one. Souls and arrows aren't units, so they keep their size.
 
 use bevy::prelude::*;
 use rand::RngExt;
@@ -50,8 +50,8 @@ mod tests {
     use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
         archers::{ARROW_DAMAGE, ARROW_RADIUS, arrow},
-        gold::coin,
         monsters::monster,
+        souls::soul,
     };
 
     fn app() -> App {
@@ -117,12 +117,12 @@ mod tests {
     }
 
     #[test]
-    fn coins_and_arrows_keep_their_size() {
+    fn souls_and_arrows_keep_their_size() {
         let mut app = app();
-        let coin = app.world_mut().spawn(coin(Vec3::ZERO)).id();
-        let expected = crate::gold::COIN_RADIUS * 2.0;
+        let soul = app.world_mut().spawn(soul(Vec3::ZERO)).id();
+        let expected = crate::souls::SOUL_RADIUS * 2.0;
         assert_eq!(
-            app.world().get::<UnitAppearance>(coin).unwrap().size,
+            app.world().get::<UnitAppearance>(soul).unwrap().size,
             Vec2::splat(expected)
         );
 

@@ -1,7 +1,7 @@
 //! Every unit has a name and an age. Hovering the mouse over a unit shows a small panel in
 //! the top right with who it is and its stats.
 //!
-//! Only [`Unit`]s have names: coins and arrows don't.
+//! Only [`Unit`]s have names: souls and arrows don't.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 use rand::RngExt;
@@ -158,7 +158,7 @@ fn spawn_panel(mut commands: Commands) {
         TextFont::from_font_size(14.0),
         Node {
             position_type: PositionType::Absolute,
-            // Below the gold counter.
+            // Below the soul counter.
             top: Val::Px(44.0),
             right: Val::Px(12.0),
             padding: UiRect::all(Val::Px(8.0)),
@@ -260,11 +260,11 @@ fn describe(
         lines.push(format!("Range: {ARCHER_RANGE}"));
     }
     if let Some(definition) = definition {
-        lines.push(format!("Drops: {} coins", definition.coins));
+        lines.push(format!("Drops: {} souls", definition.souls));
     }
     if let Some(collector) = collector {
         lines.push(format!(
-            "Carrying: {} / {} coins",
+            "Carrying: {} / {} souls",
             collector.carrying, collector.capacity
         ));
     }
@@ -312,9 +312,9 @@ mod tests {
     use super::*;
     use crate::{
         archers::{ARROW_DAMAGE, arrow},
-        gold::coin,
         knights::{KNIGHT_DAMAGE, knight},
         monsters::monster,
+        souls::soul,
     };
 
     fn app() -> App {
@@ -356,15 +356,15 @@ mod tests {
     }
 
     #[test]
-    fn coins_and_arrows_have_no_names() {
+    fn souls_and_arrows_have_no_names() {
         let mut app = app();
-        let coin = app.world_mut().spawn(coin(Vec3::ZERO)).id();
+        let soul = app.world_mut().spawn(soul(Vec3::ZERO)).id();
         let arrow = app
             .world_mut()
             .spawn(arrow(Vec3::Y, Vec3::X, ARROW_DAMAGE))
             .id();
 
-        assert!(identity(&app, coin).is_none());
+        assert!(identity(&app, soul).is_none());
         assert!(identity(&app, arrow).is_none());
     }
 
@@ -455,7 +455,7 @@ mod tests {
         let (text, _) = panel(&mut app);
         assert!(text.contains("\nBlue slime\n"), "{text}");
         assert!(text.contains("HP: 1 / 7"), "{text}");
-        assert!(text.contains("Drops: 3 coins"), "{text}");
+        assert!(text.contains("Drops: 3 souls"), "{text}");
     }
 
     #[test]

@@ -13,8 +13,8 @@ pub struct MonsterDefinition {
     pub sprite: &'static str,
     pub color: Color,
     pub health: f32,
-    /// How many coins it drops when it dies.
-    pub coins: u32,
+    /// How many souls it drops when it dies.
+    pub souls: u32,
     /// Walking speed, in world units per second.
     pub speed: f32,
     /// How far it pushes whatever it runs into, in world units.
@@ -38,7 +38,7 @@ pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     sprite: SLIME_SPRITE,
     color: Color::srgb(0.35, 0.75, 0.25),
     health: 3.0,
-    coins: 1,
+    souls: 1,
     speed: SLIME_SPEED,
     knockback: SLIME_KNOCKBACK,
     radius: SLIME_RADIUS,
@@ -50,7 +50,7 @@ pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
     name: "Red slime",
     color: Color::srgb(0.90, 0.25, 0.20),
     health: 5.0,
-    coins: 2,
+    souls: 2,
     first_wave: 3,
     ..GREEN_SLIME
 };
@@ -59,7 +59,7 @@ pub const BLUE_SLIME: MonsterDefinition = MonsterDefinition {
     name: "Blue slime",
     color: Color::srgb(0.30, 0.50, 0.95),
     health: 7.0,
-    coins: 3,
+    souls: 3,
     first_wave: 6,
     ..GREEN_SLIME
 };
@@ -102,9 +102,9 @@ mod tests {
     #[test]
     fn slimes_get_tougher_and_richer() {
         let [green, red, blue] = MonsterKind::ALL.map(MonsterKind::definition);
-        assert_eq!((green.health, green.coins), (3.0, 1));
-        assert_eq!((red.health, red.coins), (5.0, 2));
-        assert_eq!((blue.health, blue.coins), (7.0, 3));
+        assert_eq!((green.health, green.souls), (3.0, 1));
+        assert_eq!((red.health, red.souls), (5.0, 2));
+        assert_eq!((blue.health, blue.souls), (7.0, 3));
     }
 
     #[test]

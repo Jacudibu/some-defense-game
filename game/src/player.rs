@@ -1,5 +1,5 @@
 //! The player character (see `docs/gdd/economy.md`): steered with WASD, it fights exactly
-//! like a knight and picks up coins.
+//! like a knight and picks up souls.
 
 use std::time::Duration;
 

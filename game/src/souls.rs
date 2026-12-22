@@ -1,11 +1,11 @@
-//! Gold (see `docs/gdd/economy.md`): monsters drop a coin where they die, coins stay until
+//! Souls (see `docs/gdd/economy.md`): monsters drop a soul where they die, souls stay until
 //! someone picks them up, and the player character's pickups count immediately.
 //!
-//! Coins pop out of a dying monster, slightly in the direction the killing blow knocked it,
+//! Souls pop out of a dying monster, slightly in the direction the killing blow knocked it,
 //! and bounce a few times before they settle. Nobody can pick them up while they bounce.
 //!
-//! The player character reaches a little beyond its own size for coins, and with the magnet
-//! upgrade, coins nearby fly toward it.
+//! The player character reaches a little beyond its own size for souls, and with the magnet
+//! upgrade, souls nearby fly toward it.
 
 use bevy::prelude::*;
 use rand::RngExt;
@@ -21,179 +21,179 @@ use crate::{
     upgrades::{Upgrade, level},
 };
 
-/// Gold each coin is worth.
-pub const COIN_VALUE: u32 = 1;
-pub const COIN_RADIUS: f32 = 0.25;
-/// How far beyond its own size the player character picks up coins.
+/// How much each collected soul adds to the player's souls.
+pub const SOUL_VALUE: u32 = 1;
+pub const SOUL_RADIUS: f32 = 0.25;
+/// How far beyond its own size the player character picks up souls.
 pub const PICKUP_REACH: f32 = 0.3;
-/// Each level of the magnet upgrade pulls coins in from this much farther away. Without the
+/// Each level of the magnet upgrade pulls souls in from this much farther away. Without the
 /// upgrade, there's no magnet.
 pub const MAGNET_RANGE_PER_LEVEL: f32 = 1.5;
-/// How fast pulled coins fly, in world units per second. Faster than the player character
+/// How fast pulled souls fly, in world units per second. Faster than the player character
 /// walks, so they catch up.
 pub const MAGNET_PULL_SPEED: f32 = 12.0;
-/// How fast a coin jumps up out of a dying monster, in world units per second.
-pub const COIN_JUMP_SPEED: f32 = 5.0;
+/// How fast a soul jumps up out of a dying monster, in world units per second.
+pub const SOUL_JUMP_SPEED: f32 = 5.0;
 /// How fast it flies out along the ground, in the direction of the killing blow.
-pub const COIN_OUT_SPEED: f32 = 2.0;
-/// How far, in radians, a coin's direction may stray from the killing blow's.
-pub const COIN_SPREAD: f32 = 0.4;
-pub const COIN_GRAVITY: f32 = 25.0;
-/// How much of its upward speed a coin keeps after each bounce.
-pub const COIN_BOUNCINESS: f32 = 0.45;
-/// How much of its speed along the ground a coin keeps after each bounce.
-pub const COIN_BOUNCE_FRICTION: f32 = 0.6;
-/// Once a coin would bounce up slower than this, it settles.
-const COIN_SETTLE_SPEED: f32 = 1.0;
-const COIN_COLOR: Color = Color::srgb(1.0, 0.80, 0.15);
-const COIN_SPRITE: &str = "sprites/coin.png";
+pub const SOUL_OUT_SPEED: f32 = 2.0;
+/// How far, in radians, a soul's direction may stray from the killing blow's.
+pub const SOUL_SPREAD: f32 = 0.4;
+pub const SOUL_GRAVITY: f32 = 25.0;
+/// How much of its upward speed a soul keeps after each bounce.
+pub const SOUL_BOUNCINESS: f32 = 0.45;
+/// How much of its speed along the ground a soul keeps after each bounce.
+pub const SOUL_BOUNCE_FRICTION: f32 = 0.6;
+/// Once a soul would bounce up slower than this, it settles.
+const SOUL_SETTLE_SPEED: f32 = 1.0;
+const SOUL_COLOR: Color = Color::srgb(0.55, 0.95, 0.90);
+const SOUL_SPRITE: &str = "sprites/coin.png";
 
-/// The player's gold.
+/// The player's souls.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Gold(pub u32);
+pub struct Souls(pub u32);
 
-/// A coin lying on the ground, waiting to be picked up.
+/// A soul lying on the ground, waiting to be picked up.
 #[derive(Component, Debug, Default)]
-pub struct Coin;
+pub struct Soul;
 
-/// A coin that is still bouncing. It can't be picked up yet.
+/// A soul that is still bouncing. It can't be picked up yet.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Bouncing {
     pub velocity: Vec3,
 }
 
-/// The player character picked up a coin.
+/// The player character picked up a soul.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CoinCollected;
+pub struct SoulCollected;
 
-/// Marks the on-screen gold counter.
+/// Marks the on-screen soul counter.
 #[derive(Component)]
-pub struct GoldText;
+pub struct SoulsText;
 
-pub struct GoldPlugin;
+pub struct SoulsPlugin;
 
-impl Plugin for GoldPlugin {
+impl Plugin for SoulsPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<MonsterKilled>()
-            .add_message::<CoinCollected>()
-            .init_resource::<Gold>()
-            .add_systems(Startup, spawn_gold_text)
-            .add_systems(OnEnter(GameState::Playing), reset_gold)
+            .add_message::<SoulCollected>()
+            .init_resource::<Souls>()
+            .add_systems(Startup, spawn_souls_text)
+            .add_systems(OnEnter(GameState::Playing), reset_souls)
             .add_systems(
                 Update,
                 (
-                    drop_coins.in_set(GameSystems::Spawn),
-                    bounce_coins.in_set(GameSystems::Move),
-                    (pull_coins, pick_up_coins)
+                    drop_souls.in_set(GameSystems::Spawn),
+                    bounce_souls.in_set(GameSystems::Move),
+                    (pull_souls, pick_up_souls)
                         .chain()
                         .after(GameSystems::Move)
                         .before(GameSystems::Feedback),
-                    update_gold_text.after(GameSystems::Feedback),
+                    update_souls_text.after(GameSystems::Feedback),
                 ),
             );
     }
 }
 
-pub fn coin(position: Vec3) -> impl Bundle {
+pub fn soul(position: Vec3) -> impl Bundle {
     (
-        Name::new("Coin"),
-        Coin,
+        Name::new("Soul"),
+        Soul,
         RunScoped,
         Transform::from_translation(position.with_y(0.0)),
         UnitAppearance {
-            sprite: Some(COIN_SPRITE),
-            color: COIN_COLOR,
-            size: Vec2::splat(COIN_RADIUS * 2.0),
-            // The coin is 30 of its sprite's 64 pixels wide.
-            shadow_radius: COIN_RADIUS * 30.0 / 64.0,
+            sprite: Some(SOUL_SPRITE),
+            color: SOUL_COLOR,
+            size: Vec2::splat(SOUL_RADIUS * 2.0),
+            // The soul is 30 of its sprite's 64 pixels wide.
+            shadow_radius: SOUL_RADIUS * 30.0 / 64.0,
         },
     )
 }
 
-fn reset_gold(mut gold: ResMut<Gold>) {
-    *gold = Gold::default();
+fn reset_souls(mut owned: ResMut<Souls>) {
+    *owned = Souls::default();
 }
 
-/// Drops coins out of each dead monster, as many as its kind carries.
-fn drop_coins(
+/// Drops souls out of each dead monster, as many as its kind carries.
+fn drop_souls(
     mut commands: Commands,
     mut killed: MessageReader<MonsterKilled>,
     mut rng: ResMut<GameRng>,
 ) {
     for kill in killed.read() {
-        // Each coin flies off in a slightly different direction, so several coins spread out.
-        for _ in 0..kill.coins {
-            let spread = rng.random_range(-COIN_SPREAD..=COIN_SPREAD);
+        // Each soul flies off in a slightly different direction, so several souls spread out.
+        for _ in 0..kill.souls {
+            let spread = rng.random_range(-SOUL_SPREAD..=SOUL_SPREAD);
             let out =
                 Quat::from_rotation_y(spread) * kill.direction.with_y(0.0).normalize_or_zero();
-            let velocity = out * COIN_OUT_SPEED + Vec3::Y * COIN_JUMP_SPEED;
-            commands.spawn((coin(kill.position), Bouncing { velocity }));
+            let velocity = out * SOUL_OUT_SPEED + Vec3::Y * SOUL_JUMP_SPEED;
+            commands.spawn((soul(kill.position), Bouncing { velocity }));
         }
     }
 }
 
-/// Moves bouncing coins along their arc. Each bounce is lower and shorter, until the coin
+/// Moves bouncing souls along their arc. Each bounce is lower and shorter, until the soul
 /// settles on the ground.
-fn bounce_coins(
+fn bounce_souls(
     mut commands: Commands,
     time: Res<Time>,
-    mut coins: Query<(Entity, &mut Transform, &mut Bouncing)>,
+    mut souls: Query<(Entity, &mut Transform, &mut Bouncing)>,
 ) {
     let delta = time.delta_secs();
-    for (coin, mut transform, mut bouncing) in &mut coins {
+    for (soul, mut transform, mut bouncing) in &mut souls {
         // Half the gravity before moving and half after, so the arc doesn't depend on the
         // frame rate.
-        bouncing.velocity.y -= COIN_GRAVITY * delta / 2.0;
+        bouncing.velocity.y -= SOUL_GRAVITY * delta / 2.0;
         transform.translation += bouncing.velocity * delta;
-        bouncing.velocity.y -= COIN_GRAVITY * delta / 2.0;
+        bouncing.velocity.y -= SOUL_GRAVITY * delta / 2.0;
         if transform.translation.y > 0.0 || bouncing.velocity.y > 0.0 {
             continue;
         }
 
         transform.translation.y = 0.0;
-        let up = -bouncing.velocity.y * COIN_BOUNCINESS;
-        if up < COIN_SETTLE_SPEED {
-            commands.entity(coin).remove::<Bouncing>();
+        let up = -bouncing.velocity.y * SOUL_BOUNCINESS;
+        if up < SOUL_SETTLE_SPEED {
+            commands.entity(soul).remove::<Bouncing>();
             continue;
         }
-        let along_ground = bouncing.velocity.with_y(0.0) * COIN_BOUNCE_FRICTION;
+        let along_ground = bouncing.velocity.with_y(0.0) * SOUL_BOUNCE_FRICTION;
         bouncing.velocity = along_ground + Vec3::Y * up;
     }
 }
 
-/// The player character picks up every coin it touches.
-pub fn pick_up_coins(
+/// The player character picks up every soul it touches.
+pub fn pick_up_souls(
     mut commands: Commands,
-    mut gold: ResMut<Gold>,
+    mut owned: ResMut<Souls>,
     players: Query<(&Transform, &crate::collision::Collider), With<Player>>,
-    coins: Query<(Entity, &Transform), (With<Coin>, Without<Bouncing>)>,
-    mut collected: MessageWriter<CoinCollected>,
+    souls: Query<(Entity, &Transform), (With<Soul>, Without<Bouncing>)>,
+    mut collected: MessageWriter<SoulCollected>,
 ) {
     for (player, collider) in &players {
-        let reach = collider.radius + COIN_RADIUS + PICKUP_REACH;
-        for (coin, transform) in &coins {
+        let reach = collider.radius + SOUL_RADIUS + PICKUP_REACH;
+        for (soul, transform) in &souls {
             let distance = (transform.translation - player.translation).with_y(0.0);
             if distance.length_squared() < reach * reach {
-                commands.entity(coin).despawn();
-                gold.0 += COIN_VALUE;
-                collected.write(CoinCollected);
+                commands.entity(soul).despawn();
+                owned.0 += SOUL_VALUE;
+                collected.write(SoulCollected);
             }
         }
     }
 }
 
-/// How far the magnet pulls coins at `level`.
+/// How far the magnet pulls souls at `level`.
 pub fn magnet_range(level: u32) -> f32 {
     level as f32 * MAGNET_RANGE_PER_LEVEL
 }
 
-/// Pulls coins within the magnet's range toward the player character.
-fn pull_coins(
+/// Pulls souls within the magnet's range toward the player character.
+fn pull_souls(
     time: Res<Time>,
     purchases: Option<Res<Purchases>>,
-    players: Query<&Transform, (With<Player>, Without<Coin>)>,
-    mut coins: Query<&mut Transform, (With<Coin>, Without<Bouncing>)>,
+    players: Query<&Transform, (With<Player>, Without<Soul>)>,
+    mut souls: Query<&mut Transform, (With<Soul>, Without<Bouncing>)>,
 ) {
     let range = magnet_range(level(purchases.as_deref(), Upgrade::PlayerMagnet));
     if range <= 0.0 {
@@ -202,20 +202,20 @@ fn pull_coins(
     let step = MAGNET_PULL_SPEED * time.delta_secs();
     for player in &players {
         let target = player.translation.with_y(0.0);
-        for mut coin in &mut coins {
-            let offset = target - coin.translation;
+        for mut soul in &mut souls {
+            let offset = target - soul.translation;
             let distance = offset.length();
             if distance < range {
-                coin.translation += offset.normalize_or_zero() * step.min(distance);
+                soul.translation += offset.normalize_or_zero() * step.min(distance);
             }
         }
     }
 }
 
-fn spawn_gold_text(mut commands: Commands) {
+fn spawn_souls_text(mut commands: Commands) {
     commands.spawn((
-        Name::new("Gold text"),
-        GoldText,
+        Name::new("Souls text"),
+        SoulsText,
         Text::new(""),
         Node {
             position_type: PositionType::Absolute,
@@ -226,12 +226,12 @@ fn spawn_gold_text(mut commands: Commands) {
     ));
 }
 
-fn update_gold_text(gold: Res<Gold>, mut texts: Query<&mut Text, With<GoldText>>) {
-    if !gold.is_changed() {
+fn update_souls_text(owned: Res<Souls>, mut texts: Query<&mut Text, With<SoulsText>>) {
+    if !owned.is_changed() {
         return;
     }
     for mut text in &mut texts {
-        text.0 = format!("Gold: {}", gold.0);
+        text.0 = format!("Souls: {}", owned.0);
     }
 }
 
@@ -247,7 +247,7 @@ mod tests {
     fn app() -> App {
         let mut app = App::new();
         app.insert_resource(GameRng::seeded(1))
-            .add_plugins((MinimalPlugins, GoldPlugin))
+            .add_plugins((MinimalPlugins, SoulsPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 100,
             )));
@@ -255,21 +255,21 @@ mod tests {
         app
     }
 
-    fn coins(app: &mut App) -> Vec<Vec3> {
+    fn souls(app: &mut App) -> Vec<Vec3> {
         app.world_mut()
-            .query_filtered::<&Transform, With<Coin>>()
+            .query_filtered::<&Transform, With<Soul>>()
             .iter(app.world())
             .map(|transform| transform.translation)
             .collect()
     }
 
-    /// Kills a monster with a blow straight down, so its coin bounces in place, and waits
-    /// until the coin settles.
+    /// Kills a monster with a blow straight down, so its soul bounces in place, and waits
+    /// until the soul settles.
     fn kill_monster_at(app: &mut App, position: Vec3) {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
-            coins: 1,
+            souls: 1,
         });
         app.update();
         settle(app);
@@ -289,7 +289,7 @@ mod tests {
             }
             app.update();
         }
-        panic!("coins never settled");
+        panic!("souls never settled");
     }
 
     fn spawn_player_at(app: &mut App, position: Vec3) {
@@ -304,30 +304,30 @@ mod tests {
     }
 
     #[test]
-    fn richer_monsters_drop_more_coins() {
+    fn richer_monsters_drop_more_souls() {
         let mut app = app();
         app.world_mut().write_message(MonsterKilled {
             position: Vec3::ZERO,
             direction: Vec3::X,
-            coins: 3,
+            souls: 3,
         });
         app.update();
 
-        assert_eq!(coins(&mut app).len(), 3);
+        assert_eq!(souls(&mut app).len(), 3);
     }
 
     #[test]
-    fn a_dead_monster_leaves_a_coin() {
+    fn a_dead_monster_leaves_a_soul() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
 
         kill_monster_at(&mut app, position);
 
-        assert_eq!(coins(&mut app), vec![position]);
+        assert_eq!(souls(&mut app), vec![position]);
     }
 
     #[test]
-    fn coins_never_disappear_on_their_own() {
+    fn souls_never_disappear_on_their_own() {
         let mut app = app();
         kill_monster_at(&mut app, Vec3::new(3.0, 0.0, -2.0));
 
@@ -335,11 +335,11 @@ mod tests {
             app.update();
         }
 
-        assert_eq!(coins(&mut app).len(), 1);
+        assert_eq!(souls(&mut app).len(), 1);
     }
 
     #[test]
-    fn touching_a_coin_removes_it_and_increases_gold() {
+    fn touching_a_soul_collects_it() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         kill_monster_at(&mut app, position);
@@ -348,41 +348,41 @@ mod tests {
         spawn_player_at(&mut app, position + Vec3::new(0.3, 0.0, 0.0));
         app.update();
 
-        assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+        assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
         assert_eq!(
             app.world()
-                .resource::<Messages<CoinCollected>>()
+                .resource::<Messages<SoulCollected>>()
                 .iter_current_update_messages()
                 .count(),
             1,
             "reported for sound"
         );
-        assert_eq!(coins(&mut app), vec![Vec3::new(-10.0, 0.0, 10.0)]);
+        assert_eq!(souls(&mut app), vec![Vec3::new(-10.0, 0.0, 10.0)]);
     }
 
     #[test]
-    fn the_gold_counter_shows_the_gold() {
+    fn the_counter_shows_the_souls() {
         let mut app = app();
-        app.world_mut().resource_mut::<Gold>().0 = 42;
+        app.world_mut().resource_mut::<Souls>().0 = 42;
 
         app.update();
 
         let text = app
             .world_mut()
-            .query_filtered::<&Text, With<GoldText>>()
+            .query_filtered::<&Text, With<SoulsText>>()
             .single(app.world())
             .unwrap()
             .0
             .clone();
-        assert_eq!(text, "Gold: 42");
+        assert_eq!(text, "Souls: 42");
     }
 
     #[test]
-    fn a_new_run_starts_without_gold_or_coins() {
+    fn a_new_run_starts_without_souls() {
         let mut app = app();
         app.add_plugins((WavesPlugin, GameOverPlugin));
         kill_monster_at(&mut app, Vec3::ZERO);
-        app.world_mut().resource_mut::<Gold>().0 = 7;
+        app.world_mut().resource_mut::<Souls>().0 = 7;
 
         for state in [GameState::GameOver, GameState::Playing] {
             app.world_mut()
@@ -391,8 +391,8 @@ mod tests {
             app.update();
         }
 
-        assert_eq!(*app.world().resource::<Gold>(), Gold(0));
-        assert!(coins(&mut app).is_empty());
+        assert_eq!(*app.world().resource::<Souls>(), Souls(0));
+        assert!(souls(&mut app).is_empty());
     }
 
     fn set_magnet(app: &mut App, level: u32) {
@@ -402,35 +402,35 @@ mod tests {
     }
 
     #[test]
-    fn the_player_reaches_a_little_beyond_its_size_for_coins() {
+    fn the_player_reaches_a_little_beyond_its_size_for_souls() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         kill_monster_at(&mut app, position);
 
         // Just out of touch, but within reach.
-        let touching = 0.5 + COIN_RADIUS;
+        let touching = 0.5 + SOUL_RADIUS;
         spawn_player_at(
             &mut app,
             position + Vec3::X * (touching + PICKUP_REACH / 2.0),
         );
         app.update();
 
-        assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+        assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
     }
 
     #[test]
-    fn without_the_magnet_coins_stay_put() {
+    fn without_the_magnet_souls_stay_put() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, 0.0);
         kill_monster_at(&mut app, position);
         spawn_player_at(&mut app, Vec3::new(1.0, 0.0, 0.0));
         app.update();
 
-        assert_eq!(coins(&mut app), vec![position]);
+        assert_eq!(souls(&mut app), vec![position]);
     }
 
     #[test]
-    fn the_magnet_pulls_coins_in_range_and_leaves_the_rest() {
+    fn the_magnet_pulls_souls_in_range_and_leaves_the_rest() {
         let mut app = app();
         set_magnet(&mut app, 2);
         let near = Vec3::new(0.0, 0.0, magnet_range(2) - 0.5);
@@ -443,8 +443,8 @@ mod tests {
             app.update();
         }
 
-        assert_eq!(coins(&mut app), vec![far]);
-        assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+        assert_eq!(souls(&mut app), vec![far]);
+        assert_eq!(*app.world().resource::<Souls>(), Souls(SOUL_VALUE));
     }
 
     #[test]
@@ -455,13 +455,13 @@ mod tests {
     }
 
     #[test]
-    fn coins_bounce_out_in_the_direction_of_the_killing_blow() {
+    fn souls_bounce_out_in_the_direction_of_the_killing_blow() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::X,
-            coins: 1,
+            souls: 1,
         });
         app.update();
         assert_eq!(bouncing(&mut app), 1);
@@ -469,15 +469,15 @@ mod tests {
         let mut highest: f32 = 0.0;
         for _ in 0..100 {
             app.update();
-            highest = highest.max(coins(&mut app)[0].y);
+            highest = highest.max(souls(&mut app)[0].y);
             if bouncing(&mut app) == 0 {
                 break;
             }
         }
 
-        assert_eq!(bouncing(&mut app), 0, "the coin settles");
-        assert!(highest > 0.3, "the coin jumped: {highest}");
-        let moved = coins(&mut app)[0] - position;
+        assert_eq!(bouncing(&mut app), 0, "the soul settles");
+        assert!(highest > 0.3, "the soul jumped: {highest}");
+        let moved = souls(&mut app)[0] - position;
         assert_eq!(moved.y, 0.0, "it lies on the ground");
         assert!(
             moved.x > 0.5,
@@ -490,34 +490,34 @@ mod tests {
     }
 
     #[test]
-    fn bouncing_coins_cant_be_picked_up() {
+    fn bouncing_souls_cant_be_picked_up() {
         let mut app = app();
         let position = Vec3::new(3.0, 0.0, -2.0);
         spawn_player_at(&mut app, position);
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
-            coins: 1,
+            souls: 1,
         });
         app.update();
         app.update();
         assert_eq!(
-            *app.world().resource::<Gold>(),
-            Gold(0),
+            *app.world().resource::<Souls>(),
+            Souls(0),
             "not while bouncing"
         );
 
         settle(&mut app);
         app.update();
         assert_eq!(
-            *app.world().resource::<Gold>(),
-            Gold(COIN_VALUE),
+            *app.world().resource::<Souls>(),
+            Souls(SOUL_VALUE),
             "once it settles"
         );
     }
 
     #[test]
-    fn the_magnet_leaves_bouncing_coins_alone() {
+    fn the_magnet_leaves_bouncing_souls_alone() {
         let mut app = app();
         set_magnet(&mut app, 5);
         spawn_player_at(&mut app, Vec3::ZERO);
@@ -525,12 +525,12 @@ mod tests {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
-            coins: 1,
+            souls: 1,
         });
         app.update();
         app.update();
 
-        let coin = coins(&mut app)[0];
-        assert_eq!(coin.with_y(0.0), position);
+        let soul = souls(&mut app)[0];
+        assert_eq!(soul.with_y(0.0), position);
     }
 }
