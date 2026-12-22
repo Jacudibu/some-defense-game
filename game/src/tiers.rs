@@ -117,11 +117,11 @@ pub const KEEP: TierDefinition = TierDefinition {
 
 pub const CASTLE: TierDefinition = TierDefinition {
     name: "Castle",
-    radius: 4.6,
-    wall_height: 3.0,
+    radius: 5.6,
+    wall_height: 2.6,
     blocks_units: true,
-    top: 3.0,
-    patrol_radius: 3.4,
+    top: TOWER.top,
+    patrol_radius: TOWER.patrol_radius,
     archer_range: 16.0,
     archer_spots: 5,
     health: 70.0,
@@ -165,6 +165,24 @@ impl Tier {
     pub fn next(self) -> Option<Tier> {
         Self::ALL.into_iter().find(|tier| *tier > self)
     }
+}
+
+/// The castle has room for this many corner towers, one between each two gates.
+pub const MAX_CORNER_TOWERS: u32 = 4;
+/// How many archers each corner tower has room for.
+pub const CORNER_TOWER_SPOTS: u32 = 3;
+/// How high archers on a corner tower stand.
+pub const CORNER_TOWER_TOP: f32 = 4.0;
+/// Archers on a corner tower walk on a circle with this radius.
+pub const CORNER_TOWER_PATROL_RADIUS: f32 = 0.5;
+/// How far from the center of the castle corner towers stand.
+const CORNER_TOWER_DISTANCE: f32 = 4.85;
+
+/// Where on the ground corner tower number `index` stands. The first two face the camera.
+pub fn corner_tower_position(index: u32) -> Vec3 {
+    let corners = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
+    let (x, z) = corners[index as usize % corners.len()];
+    Vec3::new(x, 0.0, z).normalize() * CORNER_TOWER_DISTANCE
 }
 
 /// The tier the castle has right now.

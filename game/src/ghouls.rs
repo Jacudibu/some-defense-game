@@ -233,9 +233,9 @@ mod tests {
     #[test]
     fn a_ghoul_moves_toward_a_nearby_monster() {
         let mut app = app();
-        let start = Vec3::new(6.0, 0.0, 0.0);
+        let start = Vec3::new(7.0, 0.0, 0.0);
         let ghoul = app.world_mut().spawn(ghoul(start)).id();
-        let target = Vec3::new(12.0, 0.0, 4.0);
+        let target = Vec3::new(13.0, 0.0, 4.0);
         spawn_monster(&mut app, target);
 
         for _ in 0..10 {
@@ -259,10 +259,10 @@ mod tests {
     #[test]
     fn a_ghoul_charges_the_nearest_monster() {
         let mut app = app();
-        let start = Vec3::new(6.0, 0.0, 0.0);
+        let start = Vec3::new(7.0, 0.0, 0.0);
         let ghoul = app.world_mut().spawn(ghoul(start)).id();
-        spawn_monster(&mut app, Vec3::new(6.0, 0.0, -8.0));
-        spawn_monster(&mut app, Vec3::new(9.0, 0.0, 0.0));
+        spawn_monster(&mut app, Vec3::new(7.0, 0.0, -8.0));
+        spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
 
         app.update();
         app.update();

@@ -26,9 +26,9 @@ use crate::{
     ghosts::ghost,
     ghouls::{GATE_COUNT, gate_position, ghoul},
     random::GameRng,
-    skeleton_archers::random_skeleton_archer,
+    skeleton_archers::{Post, SkeletonArcher, free_post, random_skeleton_archer},
     souls::Souls,
-    tiers::{CurrentTier, DefeatedBosses, MovingUp, Tier},
+    tiers::{CORNER_TOWER_SPOTS, CurrentTier, DefeatedBosses, MAX_CORNER_TOWERS, MovingUp, Tier},
     upgrades::{Upgrade, UpgradeOwner},
 };
 
@@ -104,6 +104,9 @@ pub const REPAIR_BASE_PRICE: u32 = 5;
 /// rises much more slowly than others.
 pub const REPAIR_PRICE_STEP: u32 = 1;
 
+/// The price of the first corner tower.
+pub const CORNER_TOWER_BASE_PRICE: u32 = 80;
+
 /// Something the shop sells: a unit, a level of an upgrade, or a castle repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShopItem {
@@ -113,6 +116,8 @@ pub enum ShopItem {
     Repair,
     /// Moves the castle up to its next tier. Its price comes from that tier.
     NextTier,
+    /// Adds a corner tower to the castle, up to [`MAX_CORNER_TOWERS`].
+    CornerTower,
 }
 
 impl From<UnitKind> for ShopItem {
@@ -135,6 +140,7 @@ impl ShopItem {
             ShopItem::Upgrade(upgrade) => upgrade.base_price(),
             ShopItem::Repair => REPAIR_BASE_PRICE,
             ShopItem::NextTier => 0,
+            ShopItem::CornerTower => CORNER_TOWER_BASE_PRICE,
         }
     }
 
@@ -144,6 +150,7 @@ impl ShopItem {
             ShopItem::Unit(kind) => kind.required_tier(),
             ShopItem::Upgrade(upgrade) => upgrade.required_tier(),
             ShopItem::Repair | ShopItem::NextTier => Tier::default(),
+            ShopItem::CornerTower => Tier::Castle,
         }
     }
 }
@@ -180,17 +187,24 @@ impl Purchases {
     }
 }
 
-/// What `item` costs right now, or `None` if there's nothing left to buy.
+/// What `item` costs right now, or `None` if it isn't for sale.
 fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Option<u32> {
     match item {
         ShopItem::NextTier => tier.0.next().map(|next| next.definition().price),
+        // Its button takes the place of the next tier's once there's none left.
+        ShopItem::CornerTower
+            if tier.0 < item.required_tier() || purchases.bought(item) >= MAX_CORNER_TOWERS =>
+        {
+            None
+        }
         _ => Some(purchases.price(item)),
     }
 }
 
 /// How many archers the castle has room for.
-pub fn archer_spots(tier: CurrentTier) -> u32 {
-    tier.definition().archer_spots
+pub fn archer_spots(tier: CurrentTier, purchases: &Purchases) -> u32 {
+    let corner_towers = purchases.bought(ShopItem::CornerTower);
+    tier.definition().archer_spots + corner_towers * CORNER_TOWER_SPOTS
 }
 
 /// What still has to happen before `item` can be bought at all, or `None` if it's unlocked.
@@ -212,7 +226,8 @@ fn missing_requirement(
     }
     let archer = ShopItem::Unit(UnitKind::SkeletonArcher);
     // Archers can't die, so all that were bought are still there.
-    (item == archer && purchases.bought(archer) >= archer_spots(tier)).then(|| "no room".into())
+    (item == archer && purchases.bought(archer) >= archer_spots(tier, purchases))
+        .then(|| "no room".into())
 }
 
 /// The player wants to buy something. It's only bought if it's unlocked and they can
@@ -288,8 +303,10 @@ fn buy(
     tier: Res<CurrentTier>,
     mut moving_up: ResMut<MovingUp>,
     defeated: Res<DefeatedBosses>,
+    archers: Query<&SkeletonArcher>,
 ) {
     let castle_repairable = can_repair(&castles);
+    let mut posts: Vec<Post> = archers.iter().map(|archer| archer.post).collect();
     for Purchase(item) in requests.read().copied() {
         if moving_up.is_active() {
             // The game holds its breath. Nothing else can be bought until it's over.
@@ -321,7 +338,10 @@ fn buy(
                 commands.spawn(ghoul(gate_position(gate, tier.definition())));
             }
             UnitKind::SkeletonArcher => {
-                commands.spawn(random_skeleton_archer(&mut rng, tier.definition()));
+                let corner_towers = purchases.bought(ShopItem::CornerTower);
+                let post = free_post(&posts, corner_towers, tier.definition());
+                posts.push(post);
+                commands.spawn(random_skeleton_archer(&mut rng, post, tier.definition()));
             }
             UnitKind::Ghost => {
                 let gate = rng.random_range(0..GATE_COUNT);
@@ -357,8 +377,10 @@ fn spawn_shop(mut commands: Commands) {
                     UpgradeOwner::Castle => Some(ShopItem::Repair),
                     UpgradeOwner::Unit(kind) => Some(ShopItem::Unit(kind)),
                 };
-                let top = (owner == UpgradeOwner::Castle).then_some(ShopItem::NextTier);
-                let items: Vec<ShopItem> = top.into_iter().chain(upgrades).chain(bottom).collect();
+                let top = [ShopItem::NextTier, ShopItem::CornerTower]
+                    .into_iter()
+                    .filter(|_| owner == UpgradeOwner::Castle);
+                let items: Vec<ShopItem> = top.chain(upgrades).chain(bottom).collect();
                 let name = owner.name();
                 shop.spawn((
                     Name::new(format!("{name} column")),
@@ -402,17 +424,18 @@ fn button_name(item: ShopItem) -> String {
         ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.owner().name(), upgrade.name()),
         ShopItem::Repair => "Castle repair".to_string(),
         ShopItem::NextTier => "Next tier".to_string(),
+        ShopItem::CornerTower => "Corner tower".to_string(),
     }
 }
 
-/// What a button says, for an item that was bought `bought` times, while the castle has the
-/// given `tier`. `cost` is its price, or what's still missing to unlock it.
-fn button_label(item: ShopItem, bought: u32, cost: &str, tier: CurrentTier) -> String {
+/// What a button says, after these `purchases` and while the castle has the given `tier`. `cost` is its price, or what's still missing to unlock it.
+fn button_label(item: ShopItem, purchases: &Purchases, cost: &str, tier: CurrentTier) -> String {
+    let bought = purchases.bought(item);
     let name = match item {
         ShopItem::Unit(kind) => {
             let name = format!("[{}] {}", kind.key_label(), kind.name());
             if kind == UnitKind::SkeletonArcher && tier.0 >= kind.required_tier() {
-                format!("{name} {bought}/{}", archer_spots(tier))
+                format!("{name} {bought}/{}", archer_spots(tier, purchases))
             } else {
                 name
             }
@@ -422,6 +445,7 @@ fn button_label(item: ShopItem, bought: u32, cost: &str, tier: CurrentTier) -> S
         }
         ShopItem::Upgrade(upgrade) => format!("{} lv. {}", upgrade.name(), bought + 1),
         ShopItem::Repair => format!("Repair +{}", crate::castle::REPAIR_AMOUNT),
+        ShopItem::CornerTower => "Corner tower".to_string(),
         ShopItem::NextTier => {
             let next = tier.0.next();
             next.map_or("", |next| next.definition().name).to_string()
@@ -491,7 +515,7 @@ fn update_shop_buttons(
 
         for child in children.iter() {
             if let Ok((mut text, mut color)) = texts.get_mut(child) {
-                text.0 = button_label(item, purchases.bought(item), &cost, *tier);
+                text.0 = button_label(item, &purchases, &cost, *tier);
                 color.0 = if affordable {
                     TEXT_COLOR
                 } else {
@@ -509,7 +533,6 @@ mod tests {
         game_over::GameOverPlugin,
         ghouls::Ghoul,
         monster_kinds::MonsterKind,
-        skeleton_archers::SkeletonArcher,
         souls::SoulsPlugin,
         tiers::{HOLD, StartingTier},
         waves::WavesPlugin,
@@ -959,5 +982,58 @@ mod tests {
             label.contains(&format!("0/{spots}")) && !disabled,
             "{label}"
         );
+    }
+
+    #[test]
+    fn the_castle_sells_up_to_four_corner_towers() {
+        let visible = |app: &mut App| {
+            app.world_mut()
+                .query::<(&ShopButton, &Node)>()
+                .iter(app.world())
+                .any(|(button, node)| {
+                    button.0 == ShopItem::CornerTower && node.display == Display::Flex
+                })
+        };
+        let towers = |app: &App| {
+            app.world()
+                .resource::<Purchases>()
+                .bought(ShopItem::CornerTower)
+        };
+        let mut app = app_at(Tier::Keep);
+        set_souls(&mut app, 100_000);
+        request(&mut app, ShopItem::CornerTower);
+        assert_eq!(towers(&app), 0);
+        assert!(!visible(&mut app), "only the castle has corner towers");
+
+        app.insert_resource(CurrentTier(Tier::Castle));
+        app.update();
+        assert!(visible(&mut app));
+        for tower in 0..MAX_CORNER_TOWERS {
+            request(&mut app, ShopItem::CornerTower);
+            app.update();
+            let spots = Tier::Castle.definition().archer_spots + (tower + 1) * CORNER_TOWER_SPOTS;
+            let (label, _) = button_text(&mut app, UnitKind::SkeletonArcher);
+            assert!(label.contains(&format!("0/{spots}")), "{label}");
+        }
+        assert!(!visible(&mut app));
+        request(&mut app, ShopItem::CornerTower);
+        assert_eq!(towers(&app), MAX_CORNER_TOWERS);
+
+        // There's room for everyone, and every tower gets its archers.
+        for _ in 0..30 {
+            app.world_mut()
+                .write_message(Purchase(UnitKind::SkeletonArcher.into()));
+        }
+        app.update();
+        let archers: Vec<Post> = app
+            .world_mut()
+            .query::<&SkeletonArcher>()
+            .iter(app.world())
+            .map(|archer| archer.post)
+            .collect();
+        assert_eq!(archers.len(), 17);
+        for tower in 0..MAX_CORNER_TOWERS {
+            assert!(archers.contains(&Post::CornerTower(tower)));
+        }
     }
 }

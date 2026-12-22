@@ -16,9 +16,11 @@ use crate::{
     GameSystems, RunScoped,
     castle::{Castle, CastleHealth},
     configure_game_systems,
+    shop::{Purchases, ShopItem},
     souls::SoulArrived,
     tiers::{
-        CASTLE, CurrentTier, FORTIFIED_CIRCLE, KEEP, MovedUp, MovingUp, RITUAL_CIRCLE, TOWER, Tier,
+        CASTLE, CORNER_TOWER_PATROL_RADIUS, CORNER_TOWER_TOP, CurrentTier, FORTIFIED_CIRCLE, KEEP,
+        MovedUp, MovingUp, RITUAL_CIRCLE, TOWER, Tier, corner_tower_position,
     },
 };
 
@@ -50,7 +52,8 @@ const GATE_GAP: f32 = 0.35;
 const WALL_PIECES: usize = 32;
 const WALL_THICKNESS: f32 = 0.35;
 const BATTLEMENT_HEIGHT: f32 = 0.25;
-/// The scorched ground and the chalk lie this high above the ground, below any shadows.
+/// The courtyard, the scorched ground and the chalk lie this high above the ground, below any shadows.
+const COURTYARD_HEIGHT: f32 = 0.003;
 const SCORCHED_HEIGHT: f32 = 0.006;
 const CHALK_HEIGHT: f32 = 0.012;
 const CHALK_WIDTH: f32 = 0.12;
@@ -78,6 +81,10 @@ struct CastlePart(Handle<StandardMaterial>);
 #[derive(Component, Debug, Clone, Copy)]
 #[require(Visibility)]
 pub struct Flame(pub usize);
+
+/// One of the castle's corner towers.
+#[derive(Component)]
+struct CornerTowerModel;
 
 /// A new part of the building that is still rising to its place at height `to`.
 #[derive(Component)]
@@ -111,6 +118,7 @@ struct CastleMaterials {
     wax: Handle<StandardMaterial>,
     bone: Handle<StandardMaterial>,
     stone: Handle<StandardMaterial>,
+    dirt: Handle<StandardMaterial>,
     flame: Handle<StandardMaterial>,
     /// Everything shows this while the castle flashes.
     flash: Handle<StandardMaterial>,
@@ -118,13 +126,14 @@ struct CastleMaterials {
 
 impl CastleMaterials {
     /// The materials that glow when souls arrive.
-    fn glowing(&self) -> [&Handle<StandardMaterial>; 5] {
+    fn glowing(&self) -> [&Handle<StandardMaterial>; 6] {
         [
             &self.scorched,
             &self.chalk,
             &self.wax,
             &self.bone,
             &self.stone,
+            &self.dirt,
         ]
     }
 }
@@ -143,6 +152,7 @@ impl Plugin for CastleModelsPlugin {
                 // still finish on the game over screen.
                 (
                     build_model.run_if(resource_changed::<CurrentTier>),
+                    build_corner_towers,
                     raise_new_parts,
                     show_castle_hits,
                     light_candles,
@@ -176,6 +186,7 @@ fn create_materials(mut commands: Commands, mut materials: ResMut<Assets<Standar
         wax: materials.add(Color::srgb(0.70, 0.16, 0.16)),
         bone: materials.add(Color::srgb(0.86, 0.82, 0.70)),
         stone: materials.add(Color::srgb(0.55, 0.52, 0.50)),
+        dirt: materials.add(Color::srgb(0.40, 0.36, 0.30)),
         flame,
         flash,
     });
@@ -363,11 +374,54 @@ impl Builder<'_, '_> {
         }
     }
 
+    /// High walls around everything else, with a gatehouse at each gate.
     fn castle(&mut self) {
-        let height = CASTLE.wall_height;
-        let walls = self.meshes.add(Cylinder::new(CASTLE.radius, height));
-        let at = Transform::from_xyz(0.0, height / 2.0, 0.0);
-        self.part(&walls, &self.materials.stone, at);
+        let CastleMaterials { stone, dirt, .. } = self.materials;
+        let courtyard = self.meshes.add(Circle::new(CASTLE.radius - WALL_THICKNESS));
+        self.part(&courtyard, dirt, lying(COURTYARD_HEIGHT));
+        self.wall(CASTLE.radius, CASTLE.wall_height);
+
+        let height = CASTLE.wall_height + 0.7;
+        let post = self.meshes.add(Cuboid::new(0.5, height, 0.7));
+        let lintel = self.meshes.add(Cuboid::new(2.1, 0.6, 0.6));
+        for gate in 0..4 {
+            let angle = gate as f32 / 4.0 * TAU;
+            let turn = Quat::from_rotation_y(angle);
+            let center = around(angle, CASTLE.radius - 0.35, 0.0);
+            for side in [-0.95, 0.95] {
+                let at = center + turn * Vec3::new(side, height / 2.0, 0.0);
+                self.part(
+                    &post,
+                    stone,
+                    Transform::from_translation(at).with_rotation(turn),
+                );
+            }
+            let at = center + Vec3::Y * (height - 0.3);
+            let at = Transform::from_translation(at).with_rotation(turn);
+            self.part(&lintel, stone, at);
+        }
+    }
+
+    /// A round tower with a wider top and battlements.
+    fn corner_tower(&mut self, index: u32) {
+        let stone = &self.materials.stone;
+        let ground = corner_tower_position(index);
+        let (radius, top_radius, top) = (0.75, CORNER_TOWER_PATROL_RADIUS + 0.4, 0.4);
+        let trunk_height = CORNER_TOWER_TOP - top;
+        let trunk = self.meshes.add(Cylinder::new(radius, trunk_height));
+        let platform = self.meshes.add(Cylinder::new(top_radius, top));
+        let at = |y: f32| Transform::from_translation(ground + Vec3::Y * y);
+        self.part(&trunk, stone, at(trunk_height / 2.0));
+        self.part(&platform, stone, at(CORNER_TOWER_TOP - top / 2.0));
+
+        let battlement = self.meshes.add(Cuboid::new(0.3, BATTLEMENT_HEIGHT, 0.12));
+        for i in 0..8 {
+            let angle = i as f32 / 8.0 * TAU;
+            let y = CORNER_TOWER_TOP + BATTLEMENT_HEIGHT / 2.0;
+            let at = Transform::from_translation(ground + around(angle, top_radius - 0.06, y))
+                .with_rotation(Quat::from_rotation_y(angle));
+            self.part(&battlement, stone, at);
+        }
     }
 }
 
@@ -397,11 +451,6 @@ fn build_model(
                         materials: &materials,
                         rising: false,
                     };
-                    if tier.0 == Tier::Castle {
-                        builder.rising = moved_up;
-                        builder.castle();
-                        return;
-                    }
                     builder.ritual_circle();
                     // Each tier keeps most of what the last ones built. Only what's new rises.
                     let rises = |new_in: Tier| moved_up && tier.0 == new_in;
@@ -420,8 +469,47 @@ fn build_model(
                         builder.rising = rises(Tier::Keep);
                         builder.wall(KEEP.radius, KEEP.wall_height);
                     }
+                    if tier.0 >= Tier::Castle {
+                        builder.rising = rises(Tier::Castle);
+                        builder.castle();
+                    }
                 });
         });
+    }
+}
+
+/// Adds the corner towers that were bought, but don't stand yet.
+fn build_corner_towers(
+    mut commands: Commands,
+    purchases: Option<Res<Purchases>>,
+    materials: Res<CastleMaterials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    models: Query<Entity, With<CastleModel>>,
+    towers: Query<(), With<CornerTowerModel>>,
+) {
+    let bought = purchases.map_or(0, |purchases| purchases.bought(ShopItem::CornerTower));
+    let standing = towers.iter().count() as u32;
+    for model in &models {
+        for index in standing..bought {
+            let tower = commands
+                .spawn((
+                    Name::new("Corner tower"),
+                    CornerTowerModel,
+                    Transform::default(),
+                    Visibility::default(),
+                    ChildOf(model),
+                ))
+                .id();
+            commands.entity(tower).with_children(|model| {
+                Builder {
+                    model,
+                    meshes: &mut meshes,
+                    materials: &materials,
+                    rising: true,
+                }
+                .corner_tower(index);
+            });
+        }
     }
 }
 
@@ -582,7 +670,7 @@ fn glow_with_souls(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{castle::CastlePlugin, tiers::StartingTier};
+    use crate::{GameState, castle::CastlePlugin, tiers::StartingTier};
     use bevy::time::TimeUpdateStrategy;
 
     fn app(tier: Tier) -> App {
@@ -718,7 +806,7 @@ mod tests {
             .iter(app.world())
             .count();
         assert_eq!(models, 1);
-        assert_eq!(burning(&mut app), 0, "the castle has no candles");
+        assert_eq!(burning(&mut app), CANDLE_COUNT, "the circle is still there");
     }
 
     #[test]
@@ -775,5 +863,36 @@ mod tests {
         let pieces = WALL_PIECES - 8;
         assert_eq!(count(&mut app, true), pieces * 2, "walls and battlements");
         assert!(count(&mut app, false) > 0, "the rest was there before");
+    }
+
+    #[test]
+    fn corner_towers_rise_when_bought_and_are_gone_in_a_new_run() {
+        let mut app = app(Tier::Castle);
+        let towers = |app: &mut App| {
+            app.world_mut()
+                .query::<&CornerTowerModel>()
+                .iter(app.world())
+                .count()
+        };
+        assert_eq!(towers(&mut app), 0);
+
+        for bought in [1, 3] {
+            let mut purchases = Purchases::default();
+            purchases.set_bought(ShopItem::CornerTower, bought);
+            app.insert_resource(purchases);
+            app.update();
+            assert_eq!(towers(&mut app), bought as usize);
+            let rising = app.world_mut().query::<&Rising>().iter(app.world()).count();
+            assert!(rising > 0);
+        }
+
+        app.insert_resource(Purchases::default());
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+        assert_eq!(towers(&mut app), 0);
     }
 }
