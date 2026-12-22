@@ -173,10 +173,11 @@ fn upgrade_knight_damage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_kinds::{MonsterKind, RED_SLIME};
     use crate::{
         collision::CollisionPlugin,
         combat::{CombatPlugin, Health},
-        monsters::{MONSTER_HEALTH, monster},
+        monsters::monster,
         movement::MovementPlugin,
     };
     use bevy::time::TimeUpdateStrategy;
@@ -197,7 +198,9 @@ mod tests {
 
     /// A monster that stands still, because the monsters' own steering isn't loaded.
     fn spawn_monster(app: &mut App, position: Vec3) -> Entity {
-        app.world_mut().spawn(monster(position)).id()
+        app.world_mut()
+            .spawn(monster(MonsterKind::RedSlime, position))
+            .id()
     }
 
     #[test]
@@ -345,7 +348,7 @@ mod tests {
             .add_plugins(crate::castle::CastlePlugin);
         let monster = spawn_monster(
             &mut app,
-            Vec3::new(CASTLE_RADIUS + crate::monsters::MONSTER_RADIUS, 0.0, 1.0),
+            Vec3::new(CASTLE_RADIUS + RED_SLIME.radius, 0.0, 1.0),
         );
         app.world_mut().spawn(knight(Vec3::new(9.0, 0.0, 2.0)));
 
@@ -358,7 +361,7 @@ mod tests {
             .get::<Health>(monster)
             .map_or(0.0, |health| health.0);
         assert!(
-            health < MONSTER_HEALTH,
+            health < RED_SLIME.health,
             "the knight never reached the monster"
         );
     }
@@ -378,7 +381,7 @@ mod tests {
             .world()
             .get::<Health>(monster)
             .map_or(0.0, |health| health.0);
-        assert!(health < MONSTER_HEALTH);
+        assert!(health < RED_SLIME.health);
     }
 
     fn upgrade(app: &mut App, upgrade: Upgrade, levels: u32) {

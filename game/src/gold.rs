@@ -115,17 +115,21 @@ fn reset_gold(mut gold: ResMut<Gold>) {
     *gold = Gold::default();
 }
 
-/// Drops a coin out of each dead monster.
+/// Drops coins out of each dead monster, as many as its kind carries.
 fn drop_coins(
     mut commands: Commands,
     mut killed: MessageReader<MonsterKilled>,
     mut rng: ResMut<GameRng>,
 ) {
     for kill in killed.read() {
-        let spread = rng.random_range(-COIN_SPREAD..=COIN_SPREAD);
-        let out = Quat::from_rotation_y(spread) * kill.direction.with_y(0.0).normalize_or_zero();
-        let velocity = out * COIN_OUT_SPEED + Vec3::Y * COIN_JUMP_SPEED;
-        commands.spawn((coin(kill.position), Bouncing { velocity }));
+        // Each coin flies off in a slightly different direction, so several coins spread out.
+        for _ in 0..kill.coins {
+            let spread = rng.random_range(-COIN_SPREAD..=COIN_SPREAD);
+            let out =
+                Quat::from_rotation_y(spread) * kill.direction.with_y(0.0).normalize_or_zero();
+            let velocity = out * COIN_OUT_SPEED + Vec3::Y * COIN_JUMP_SPEED;
+            commands.spawn((coin(kill.position), Bouncing { velocity }));
+        }
     }
 }
 
@@ -265,6 +269,7 @@ mod tests {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
+            coins: 1,
         });
         app.update();
         settle(app);
@@ -296,6 +301,19 @@ mod tests {
                 height: 1.7,
             },
         ));
+    }
+
+    #[test]
+    fn richer_monsters_drop_more_coins() {
+        let mut app = app();
+        app.world_mut().write_message(MonsterKilled {
+            position: Vec3::ZERO,
+            direction: Vec3::X,
+            coins: 3,
+        });
+        app.update();
+
+        assert_eq!(coins(&mut app).len(), 3);
     }
 
     #[test]
@@ -443,6 +461,7 @@ mod tests {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::X,
+            coins: 1,
         });
         app.update();
         assert_eq!(bouncing(&mut app), 1);
@@ -478,6 +497,7 @@ mod tests {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
+            coins: 1,
         });
         app.update();
         app.update();
@@ -505,6 +525,7 @@ mod tests {
         app.world_mut().write_message(MonsterKilled {
             position,
             direction: Vec3::ZERO,
+            coins: 1,
         });
         app.update();
         app.update();

@@ -65,6 +65,7 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0027 Archers reload at slightly random speeds
 - 0028 Unit names, ages and an info panel
 - 0029 A tidier unit panel
+- 0030 Monster kinds: red, green and blue slimes
 
 ### Milestone 3: More units
 

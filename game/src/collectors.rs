@@ -251,6 +251,7 @@ fn unload_at_castle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_kinds::MonsterKind;
     use crate::{
         castle::CastlePlugin,
         collision::{Collision, CollisionPlugin},
@@ -481,7 +482,8 @@ mod tests {
     fn monsters_pass_through_collectors() {
         let mut app = app();
         app.world_mut().spawn(collector(Vec3::new(0.0, 0.0, 10.0)));
-        app.world_mut().spawn(monster(Vec3::new(0.2, 0.0, 10.0)));
+        app.world_mut()
+            .spawn(monster(MonsterKind::RedSlime, Vec3::new(0.2, 0.0, 10.0)));
         app.update();
 
         assert_eq!(

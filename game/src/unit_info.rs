@@ -15,7 +15,8 @@ use crate::{
     collectors::{Collector, collector_speed},
     combat::{Damage, Health},
     knights::{KNIGHT_SPEED, Knight, knight_speed_factor},
-    monsters::{MONSTER_HEALTH, MONSTER_SPEED, Monster},
+    monster_kinds::MonsterKind,
+    monsters::Monster,
     player::{Player, player_speed},
     random::{GameRng, RandomPlugin},
     scene::MainCamera,
@@ -202,19 +203,30 @@ fn describe(
         Has<Collector>,
         Has<Monster>,
     )>,
-    stats: &Query<(Option<&Health>, Option<&Damage>, Option<&Collector>)>,
+    stats: &Query<(
+        Option<&Health>,
+        Option<&Damage>,
+        Option<&Collector>,
+        Option<&MonsterKind>,
+    )>,
 ) -> Option<String> {
     let identity = identities.get(unit).ok()?;
-    let (health, damage, collector) = stats.get(unit).ok()?;
+    let (health, damage, collector, monster_kind) = stats.get(unit).ok()?;
+    let definition = monster_kind.map(|kind| kind.definition());
     let (player, knight, archer, _, monster) = kinds.get(unit).ok()?;
     let mut lines = vec![
         identity.name.clone(),
-        kind_name(unit, kinds).to_string(),
+        definition
+            .map_or(kind_name(unit, kinds), |definition| definition.name)
+            .to_string(),
         format!("Age: {}", identity.age),
     ];
     // Units that can't be killed have no HP to show.
     if let Some(health) = health {
-        lines.push(format!("HP: {} / {}", health.0, MONSTER_HEALTH));
+        match definition {
+            Some(definition) => lines.push(format!("HP: {} / {}", health.0, definition.health)),
+            None => lines.push(format!("HP: {}", health.0)),
+        }
     }
 
     let damage = if monster {
@@ -228,16 +240,16 @@ fn describe(
         format!("Damage: {damage}")
     }));
 
-    let speed = if player {
+    let speed = if let Some(definition) = definition {
+        definition.speed
+    } else if player {
         player_speed(purchases)
     } else if knight {
         KNIGHT_SPEED * knight_speed_factor(purchases)
     } else if archer {
         ARCHER_PATROL_SPEED
-    } else if collector.is_some() {
-        collector_speed(purchases)
     } else {
-        MONSTER_SPEED
+        collector_speed(purchases)
     };
     lines.push(format!("Speed: {speed:.1}"));
 
@@ -246,6 +258,9 @@ fn describe(
             archer_fire_rate_factor(purchases) / ARCHER_FIRE_INTERVAL.as_secs_f32();
         lines.push(format!("Fire rate: {shots_per_second:.2} per second"));
         lines.push(format!("Range: {ARCHER_RANGE}"));
+    }
+    if let Some(definition) = definition {
+        lines.push(format!("Drops: {} coins", definition.coins));
     }
     if let Some(collector) = collector {
         lines.push(format!(
@@ -268,7 +283,12 @@ fn show_hovered_unit(
         Has<Collector>,
         Has<Monster>,
     )>,
-    stats: Query<(Option<&Health>, Option<&Damage>, Option<&Collector>)>,
+    stats: Query<(
+        Option<&Health>,
+        Option<&Damage>,
+        Option<&Collector>,
+        Option<&MonsterKind>,
+    )>,
     mut panels: Query<(&mut Text, &mut Node), With<UnitInfoPanel>>,
 ) {
     let description = hovered
@@ -313,7 +333,10 @@ mod tests {
     fn units_get_a_name_and_age_that_fit_their_side() {
         let mut app = app();
         let defender = app.world_mut().spawn(knight(Vec3::ZERO)).id();
-        let attacker = app.world_mut().spawn(monster(Vec3::ZERO)).id();
+        let attacker = app
+            .world_mut()
+            .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+            .id();
 
         let defender = identity(&app, defender).unwrap();
         assert!(DEFENDER_NAMES.contains(&defender.name.as_str()));
@@ -418,19 +441,21 @@ mod tests {
     }
 
     #[test]
-    fn monsters_show_their_health() {
+    fn monsters_show_their_kind_health_and_loot() {
         let mut app = app();
-        let monster = app.world_mut().spawn(monster(Vec3::ZERO)).id();
+        let monster = app
+            .world_mut()
+            .spawn(monster(MonsterKind::BlueSlime, Vec3::ZERO))
+            .id();
         app.world_mut().get_mut::<Health>(monster).unwrap().0 = 1.0;
 
         app.insert_resource(HoveredUnit(Some(monster)));
         app.update();
 
         let (text, _) = panel(&mut app);
-        assert!(
-            text.contains(&format!("HP: 1 / {MONSTER_HEALTH}")),
-            "{text}"
-        );
+        assert!(text.contains("\nBlue slime\n"), "{text}");
+        assert!(text.contains("HP: 1 / 7"), "{text}");
+        assert!(text.contains("Drops: 3 coins"), "{text}");
     }
 
     #[test]

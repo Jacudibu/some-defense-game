@@ -3,6 +3,8 @@
 //! A new wave starts every [`WAVE_INTERVAL`], whether or not the last one is defeated.
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
 //! just outside the edge of what the camera shows, so they walk into view right away.
+//! Each monster's kind is picked at random from the kinds that can appear in the wave,
+//! since tougher kinds only join in later waves.
 
 use std::time::Duration;
 
@@ -11,6 +13,7 @@ use rand::RngExt;
 
 use crate::{
     GameState, GameSystems, configure_game_systems,
+    monster_kinds::MonsterKind,
     monsters::monster,
     random::GameRng,
     scene::{MainCamera, visible_ground_half_size},
@@ -133,7 +136,9 @@ fn spawn_monsters(
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
         let position = direction * spawn_distance(direction, visible);
-        commands.spawn(monster(position));
+        let kinds: Vec<MonsterKind> = MonsterKind::in_wave(waves.number).collect();
+        let kind = kinds[rng.random_range(0..kinds.len())];
+        commands.spawn(monster(kind, position));
     }
     waves.to_spawn -= count;
 }

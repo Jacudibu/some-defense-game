@@ -47,10 +47,11 @@ fn randomize_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_kinds::{MonsterKind, RED_SLIME};
     use crate::{
         archers::{ARROW_DAMAGE, ARROW_RADIUS, arrow},
         gold::coin,
-        monsters::{MONSTER_HEIGHT, MONSTER_RADIUS, monster},
+        monsters::monster,
     };
 
     fn app() -> App {
@@ -61,14 +62,18 @@ mod tests {
     }
 
     fn monster_scale(app: &App, entity: Entity) -> f32 {
-        app.world().get::<Collider>(entity).unwrap().radius / MONSTER_RADIUS
+        app.world().get::<Collider>(entity).unwrap().radius / RED_SLIME.radius
     }
 
     #[test]
     fn units_get_random_sizes_within_the_range() {
         let mut app = app();
         let monsters: Vec<Entity> = (0..50)
-            .map(|_| app.world_mut().spawn(monster(Vec3::ZERO)).id())
+            .map(|_| {
+                app.world_mut()
+                    .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+                    .id()
+            })
             .collect();
 
         let scales: Vec<f32> = monsters.iter().map(|&m| monster_scale(&app, m)).collect();
@@ -83,14 +88,17 @@ mod tests {
     #[test]
     fn the_whole_unit_scales_together() {
         let mut app = app();
-        let unit = app.world_mut().spawn(monster(Vec3::ZERO)).id();
+        let unit = app
+            .world_mut()
+            .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+            .id();
         let scale = monster_scale(&app, unit);
 
         let collider = app.world().get::<Collider>(unit).unwrap();
         let appearance = app.world().get::<UnitAppearance>(unit).unwrap();
-        assert!((collider.height - MONSTER_HEIGHT * scale).abs() < 1e-5);
-        assert!((appearance.size.y - MONSTER_HEIGHT * scale).abs() < 1e-5);
-        assert!((appearance.shadow_radius / scale - MONSTER_HEIGHT / 2.0).abs() < 1e-5);
+        assert!((collider.height - RED_SLIME.height * scale).abs() < 1e-5);
+        assert!((appearance.size.y - RED_SLIME.height * scale).abs() < 1e-5);
+        assert!((appearance.shadow_radius / scale - RED_SLIME.height / 2.0).abs() < 1e-5);
     }
 
     #[test]

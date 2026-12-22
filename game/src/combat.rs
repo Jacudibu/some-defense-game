@@ -11,6 +11,7 @@ use crate::{
     billboard::HitFlash,
     collision::Collision,
     configure_game_systems,
+    monster_kinds::MonsterKind,
     movement::{Knockback, Velocity},
 };
 
@@ -60,6 +61,13 @@ pub struct MonsterKilled {
     pub position: Vec3,
     /// The direction the killing blow would have knocked the monster, along the ground.
     pub direction: Vec3,
+    /// How many coins it drops.
+    pub coins: u32,
+}
+
+/// How many coins a monster of `kind` drops. Monsters without a kind drop one.
+pub fn coins_dropped(kind: Option<&MonsterKind>) -> u32 {
+    kind.map_or(1, |kind| kind.definition().coins)
 }
 
 pub struct CombatPlugin;
@@ -92,7 +100,13 @@ fn resolve_collisions(
         ),
         Without<Health>,
     >,
-    mut monsters: Query<(&Transform, &KnockbackPower, &mut Health, &mut Knockback)>,
+    mut monsters: Query<(
+        &Transform,
+        &KnockbackPower,
+        &mut Health,
+        &mut Knockback,
+        Option<&MonsterKind>,
+    )>,
     mut killed: MessageWriter<MonsterKilled>,
     mut hits: MessageWriter<HitLanded>,
 ) {
@@ -108,7 +122,7 @@ fn resolve_collisions(
         else {
             continue;
         };
-        let Ok((monster_transform, monster_power, mut health, mut monster_knockback)) =
+        let Ok((monster_transform, monster_power, mut health, mut monster_knockback, kind)) =
             monsters.get_mut(collision.monster)
         else {
             continue;
@@ -151,6 +165,7 @@ fn resolve_collisions(
             killed.write(MonsterKilled {
                 position: monster_transform.translation,
                 direction,
+                coins: coins_dropped(kind),
             });
         } else {
             commands
@@ -304,6 +319,22 @@ mod tests {
     }
 
     #[test]
+    fn a_killed_monster_reports_the_coins_of_its_kind() {
+        let mut app = app();
+        spawn_knight(&mut app, 0.0);
+        let monster = spawn_monster(&mut app, 0.5, 1.0);
+        app.world_mut()
+            .entity_mut(monster)
+            .insert(MonsterKind::BlueSlime);
+
+        app.update();
+
+        let killed = &app.world().resource::<Killed>().0;
+        assert_eq!(killed.len(), 1);
+        assert_eq!(killed[0].coins, 3);
+    }
+
+    #[test]
     fn monsters_die_at_zero_health() {
         let mut app = app();
         spawn_knight(&mut app, 0.0);
@@ -317,6 +348,7 @@ mod tests {
             vec![MonsterKilled {
                 position: Vec3::new(0.5, 0.0, 0.0),
                 direction: Vec3::X,
+                coins: 1,
             }]
         );
     }

@@ -1,4 +1,6 @@
-//! Monsters: they walk straight toward the castle (see `docs/gdd/vision.md`).
+//! Monsters: they walk straight toward the castle (see `docs/gdd/vision.md`). Every monster
+//! has a [`MonsterKind`], whose definition in [`monster_kinds`](crate::monster_kinds) sets
+//! its stats and look. The behavior here is the same for every kind.
 
 use bevy::prelude::*;
 
@@ -8,46 +10,38 @@ use crate::{
     collision::{Collider, Side},
     combat::{Health, KnockbackPower},
     configure_game_systems,
+    monster_kinds::MonsterKind,
     movement::Velocity,
 };
-
-/// Walking speed, in world units per second.
-pub const MONSTER_SPEED: f32 = 1.5;
-pub const MONSTER_HEALTH: f32 = 3.0;
-/// How far a monster pushes whatever it runs into, in world units.
-pub const MONSTER_KNOCKBACK: f32 = 0.8;
-pub const MONSTER_RADIUS: f32 = 0.45;
-pub const MONSTER_HEIGHT: f32 = 1.2;
-const MONSTER_COLOR: Color = Color::srgb(0.35, 0.75, 0.25);
-const MONSTER_SPRITE: &str = "sprites/monster.png";
 
 /// Marks a monster.
 #[derive(Component, Debug, Default)]
 pub struct Monster;
 
-/// Everything a monster needs, standing at `position`.
-pub fn monster(position: Vec3) -> impl Bundle {
+/// Everything a monster of `kind` needs, standing at `position`.
+pub fn monster(kind: MonsterKind, position: Vec3) -> impl Bundle {
+    let definition = kind.definition();
     (
-        Name::new("Monster"),
+        Name::new(definition.name),
         Unit,
         Monster,
+        kind,
         RunScoped,
         Transform::from_translation(position),
         UnitAppearance {
-            sprite: Some(MONSTER_SPRITE),
-            color: MONSTER_COLOR,
-            // The sprite is square.
-            size: Vec2::splat(MONSTER_HEIGHT),
-            // The monster fills its sprite's full width.
-            shadow_radius: MONSTER_HEIGHT / 2.0,
+            sprite: Some(definition.sprite),
+            color: definition.color,
+            // Slime sprites are square, and the slime fills their full width.
+            size: Vec2::splat(definition.height),
+            shadow_radius: definition.height / 2.0,
         },
         Collider {
-            radius: MONSTER_RADIUS,
-            height: MONSTER_HEIGHT,
+            radius: definition.radius,
+            height: definition.height,
         },
         Side::Monster,
-        Health(MONSTER_HEALTH),
-        KnockbackPower(MONSTER_KNOCKBACK),
+        Health(definition.health),
+        KnockbackPower(definition.knockback),
         Velocity::default(),
     )
 }
@@ -63,9 +57,10 @@ impl Plugin for MonstersPlugin {
 
 /// Points every monster at the castle in the center. Running into it is handled by
 /// [`crate::castle`].
-fn walk_to_castle(mut monsters: Query<(&Transform, &mut Velocity), With<Monster>>) {
-    for (transform, mut velocity) in &mut monsters {
-        velocity.0 = -transform.translation.with_y(0.0).normalize_or_zero() * MONSTER_SPEED;
+fn walk_to_castle(mut monsters: Query<(&Transform, &MonsterKind, &mut Velocity), With<Monster>>) {
+    for (transform, kind, mut velocity) in &mut monsters {
+        let speed = kind.definition().speed;
+        velocity.0 = -transform.translation.with_y(0.0).normalize_or_zero() * speed;
     }
 }
 
@@ -89,7 +84,10 @@ mod tests {
     fn monsters_walk_toward_the_castle() {
         let mut app = app();
         let start = Vec3::new(6.0, 0.0, -8.0);
-        let monster = app.world_mut().spawn(monster(start)).id();
+        let monster = app
+            .world_mut()
+            .spawn(monster(MonsterKind::RedSlime, start))
+            .id();
 
         for _ in 0..10 {
             app.update();

@@ -1,0 +1,117 @@
+//! What kinds of monsters there are, and their stats. How monsters behave is in
+//! [`monsters`](crate::monsters): every kind behaves the same, only its numbers and its look
+//! differ.
+
+use bevy::prelude::*;
+
+/// Everything that sets one kind of monster apart from another.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterDefinition {
+    /// What the kind is called, such as in the unit panel.
+    pub name: &'static str,
+    /// The sprite's path in the assets folder. White and grey parts are tinted with `color`.
+    pub sprite: &'static str,
+    pub color: Color,
+    pub health: f32,
+    /// How many coins it drops when it dies.
+    pub coins: u32,
+    /// Walking speed, in world units per second.
+    pub speed: f32,
+    /// How far it pushes whatever it runs into, in world units.
+    pub knockback: f32,
+    /// Collision radius, in world units.
+    pub radius: f32,
+    /// Height, in world units. The sprite is drawn this tall.
+    pub height: f32,
+    /// The first wave it can appear in. Waves start at 1.
+    pub first_wave: u32,
+}
+
+const SLIME_SPRITE: &str = "sprites/monster.png";
+const SLIME_SPEED: f32 = 1.5;
+const SLIME_KNOCKBACK: f32 = 0.8;
+const SLIME_RADIUS: f32 = 0.45;
+const SLIME_HEIGHT: f32 = 1.2;
+
+pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
+    name: "Red slime",
+    sprite: SLIME_SPRITE,
+    color: Color::srgb(0.90, 0.25, 0.20),
+    health: 3.0,
+    coins: 1,
+    speed: SLIME_SPEED,
+    knockback: SLIME_KNOCKBACK,
+    radius: SLIME_RADIUS,
+    height: SLIME_HEIGHT,
+    first_wave: 1,
+};
+
+pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
+    name: "Green slime",
+    color: Color::srgb(0.35, 0.75, 0.25),
+    health: 5.0,
+    coins: 2,
+    first_wave: 3,
+    ..RED_SLIME
+};
+
+pub const BLUE_SLIME: MonsterDefinition = MonsterDefinition {
+    name: "Blue slime",
+    color: Color::srgb(0.30, 0.50, 0.95),
+    health: 7.0,
+    coins: 3,
+    first_wave: 6,
+    ..RED_SLIME
+};
+
+/// A kind of monster. Every monster carries its kind as a component.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MonsterKind {
+    RedSlime,
+    GreenSlime,
+    BlueSlime,
+}
+
+impl MonsterKind {
+    pub const ALL: [MonsterKind; 3] = [
+        MonsterKind::RedSlime,
+        MonsterKind::GreenSlime,
+        MonsterKind::BlueSlime,
+    ];
+
+    /// The kinds that can appear in wave `wave`.
+    pub fn in_wave(wave: u32) -> impl Iterator<Item = MonsterKind> {
+        Self::ALL
+            .into_iter()
+            .filter(move |kind| kind.definition().first_wave <= wave)
+    }
+
+    pub fn definition(self) -> &'static MonsterDefinition {
+        match self {
+            MonsterKind::RedSlime => &RED_SLIME,
+            MonsterKind::GreenSlime => &GREEN_SLIME,
+            MonsterKind::BlueSlime => &BLUE_SLIME,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slimes_get_tougher_and_richer() {
+        let [red, green, blue] = MonsterKind::ALL.map(MonsterKind::definition);
+        assert_eq!((red.health, red.coins), (3.0, 1));
+        assert_eq!((green.health, green.coins), (5.0, 2));
+        assert_eq!((blue.health, blue.coins), (7.0, 3));
+    }
+
+    #[test]
+    fn tougher_slimes_join_in_later_waves() {
+        let kinds = |wave| MonsterKind::in_wave(wave).collect::<Vec<_>>();
+        assert_eq!(kinds(1), [MonsterKind::RedSlime]);
+        assert_eq!(kinds(3), [MonsterKind::RedSlime, MonsterKind::GreenSlime]);
+        assert_eq!(kinds(6), MonsterKind::ALL);
+    }
+}

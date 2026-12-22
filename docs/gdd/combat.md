@@ -13,6 +13,18 @@ Combat is based entirely on collisions. There are no attack animations: units fi
 - **Player units** (knights, archers, the player character) have no HP and can't be killed.
 - **The castle** has HP, and the run ends when it reaches zero.
 
+## Monster kinds
+
+Monsters come in kinds. Every kind behaves the same: it walks straight to the castle and fights by running into things. Kinds differ only in their stats and look: HP, coins dropped, speed, knockback, size, sprite and color. Tougher kinds only join in from a later wave; until then, a wave's monsters are picked at random from the kinds already unlocked.
+
+| Kind | HP | Coins | First wave |
+|---|---|---|---|
+| Red slime | 3 | 1 | 1 |
+| Green slime | 5 | 2 | 3 |
+| Blue slime | 7 | 3 | 6 |
+
+All slimes share one white sprite, tinted with their color, and the same speed, knockback and size.
+
 ## Collisions
 
 Only units on **opposite sides** collide. Monsters pass through other monsters, and player units and projectiles pass through each other, so there is no friendly fire. Swarms can overlap and bunch up freely.
@@ -37,7 +49,7 @@ Archers don't use this delay. They fire at their own **fire rate**, which is a s
 
 ## Tuning
 
-Damage, knockback strength, recovery delay, archer fire rate and monster HP have no values yet. We'll set them once the game is playable.
+Damage, knockback strength, recovery delay and archer fire rate have no final values yet. We'll tune them through play.
 
 ## Open questions
 

@@ -20,7 +20,7 @@ use crate::{
     collision::{Collider, Side},
     combat::{Damage, KnockbackPower, Projectile},
     configure_game_systems,
-    monsters::{MONSTER_HEIGHT, Monster},
+    monsters::Monster,
     movement::Velocity,
     random::GameRng,
     shop::Purchases,
@@ -222,7 +222,7 @@ fn shoot(
     mut commands: Commands,
     time: Res<Time>,
     mut archers: Query<(&Transform, &mut Reload), With<Archer>>,
-    monsters: Query<(&Transform, Option<&Velocity>), With<Monster>>,
+    monsters: Query<(&Transform, Option<&Velocity>, Option<&Collider>), With<Monster>>,
     purchases: Option<Res<Purchases>>,
     mut rng: ResMut<GameRng>,
 ) {
@@ -237,15 +237,21 @@ fn shoot(
         let archer = transform.translation;
         let target = monsters
             .iter()
-            .map(|(monster, velocity)| (monster.translation, velocity.map_or(Vec3::ZERO, |v| v.0)))
-            .filter(|(monster, _)| {
+            .map(|(monster, velocity, collider)| {
+                (
+                    monster.translation,
+                    velocity.map_or(Vec3::ZERO, |v| v.0),
+                    collider.map_or(0.0, |collider| collider.height),
+                )
+            })
+            .filter(|(monster, ..)| {
                 (monster - archer).with_y(0.0).length_squared() < ARCHER_RANGE * ARCHER_RANGE
             })
-            .min_by(|(a, _), (b, _)| {
+            .min_by(|(a, ..), (b, ..)| {
                 a.distance_squared(archer)
                     .total_cmp(&b.distance_squared(archer))
             });
-        let Some((position, velocity)) = target else {
+        let Some((position, velocity, height)) = target else {
             continue;
         };
 
@@ -255,7 +261,7 @@ fn shoot(
         let speed = ARROW_SPEED
             * rng.random_range(1.0 - ARROW_SPEED_VARIATION..=1.0 + ARROW_SPEED_VARIATION);
         let start = archer + Vec3::Y * BOW_HEIGHT;
-        let middle = position + Vec3::Y * MONSTER_HEIGHT / 2.0;
+        let middle = position + Vec3::Y * height / 2.0;
         let mut aim = middle;
         let mut time = flight_time(start, aim, speed);
         for _ in 0..3 {
@@ -321,11 +327,12 @@ fn forget_stuck_arrows(mut stuck: ResMut<StuckArrows>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_kinds::{MonsterKind, RED_SLIME};
     use crate::{
         collision::CollisionPlugin,
         combat::{CombatPlugin, Health},
         knights::knight,
-        monsters::{MONSTER_HEALTH, monster},
+        monsters::monster,
         movement::{Knockback, MovementPlugin},
     };
     use bevy::time::TimeUpdateStrategy;
@@ -356,7 +363,9 @@ mod tests {
 
     /// A monster that stands still, because the monsters' own steering isn't loaded.
     fn spawn_monster(app: &mut App, position: Vec3) -> Entity {
-        app.world_mut().spawn(monster(position)).id()
+        app.world_mut()
+            .spawn(monster(MonsterKind::RedSlime, position))
+            .id()
     }
 
     #[test]
@@ -471,7 +480,7 @@ mod tests {
 
         let height = lowest_over_target.expect("an arrow passed over the target");
         assert!(
-            height < MONSTER_HEIGHT,
+            height < RED_SLIME.height,
             "comes down low enough to hit: {height}"
         );
     }
@@ -489,7 +498,7 @@ mod tests {
         run_for(&mut app, Duration::from_secs_f32(longest + 0.2));
 
         let health = app.world().get::<Health>(monster).unwrap().0;
-        assert_eq!(health, MONSTER_HEALTH - ARROW_DAMAGE);
+        assert_eq!(health, RED_SLIME.health - ARROW_DAMAGE);
     }
 
     #[test]
@@ -510,7 +519,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            MONSTER_HEALTH - ARROW_DAMAGE
+            RED_SLIME.health - ARROW_DAMAGE
         );
         let push = app.world().get::<Knockback>(monster).unwrap().0;
         assert!(
@@ -558,7 +567,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            MONSTER_HEALTH
+            RED_SLIME.health
         );
         assert!(app.world().get_entity(arrow).is_ok());
     }
@@ -629,7 +638,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            MONSTER_HEALTH
+            RED_SLIME.health
         );
         assert!(app.world().get_entity(arrow).is_ok());
     }

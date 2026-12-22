@@ -13,6 +13,7 @@ pub mod combat;
 pub mod game_over;
 pub mod gold;
 pub mod knights;
+pub mod monster_kinds;
 pub mod monsters;
 pub mod movement;
 pub mod player;

@@ -19,8 +19,9 @@ use crate::{
     GameState, GameSystems,
     billboard::HitFlash,
     collision::{Collider, Collision, Side},
-    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering},
+    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering, coins_dropped},
     configure_game_systems,
+    monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
     upgrades::{Upgrade, level},
@@ -214,7 +215,15 @@ fn resolve_castle_hits(
     mut commands: Commands,
     mut collisions: MessageReader<Collision>,
     mut castles: Query<(&Transform, &mut CastleHealth), With<Castle>>,
-    mut monsters: Query<(&Transform, &mut Knockback, Option<&mut Health>), Without<Castle>>,
+    mut monsters: Query<
+        (
+            &Transform,
+            &mut Knockback,
+            Option<&mut Health>,
+            Option<&MonsterKind>,
+        ),
+        Without<Castle>,
+    >,
     mut next_state: ResMut<NextState<GameState>>,
     mut hits: MessageWriter<HitLanded>,
     mut killed: MessageWriter<MonsterKilled>,
@@ -226,7 +235,7 @@ fn resolve_castle_hits(
         let Ok((castle_transform, mut health)) = castles.get_mut(collision.player) else {
             continue;
         };
-        let Ok((monster_transform, mut knockback, monster_health)) =
+        let Ok((monster_transform, mut knockback, monster_health, kind)) =
             monsters.get_mut(collision.monster)
         else {
             continue;
@@ -268,6 +277,7 @@ fn resolve_castle_hits(
                 killed.write(MonsterKilled {
                     position: monster_transform.translation,
                     direction,
+                    coins: coins_dropped(kind),
                 });
             } else {
                 commands
@@ -449,11 +459,12 @@ fn update_health_bar(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_kinds::{MonsterKind, RED_SLIME};
     use crate::{
         collision::CollisionPlugin,
         combat::CombatPlugin,
         knights::knight,
-        monsters::{MONSTER_HEALTH, MonstersPlugin, monster},
+        monsters::{MonstersPlugin, monster},
         movement::{Knockback, MovementPlugin},
         player::{PLAYER_RADIUS, Player, PlayerPlugin},
     };
@@ -498,7 +509,10 @@ mod tests {
     /// Spawns a monster touching the castle wall.
     fn spawn_monster_at_wall(app: &mut App) -> Entity {
         app.world_mut()
-            .spawn(monster(Vec3::new(CASTLE_RADIUS + 0.3, 0.0, 0.0)))
+            .spawn(monster(
+                MonsterKind::RedSlime,
+                Vec3::new(CASTLE_RADIUS + 0.3, 0.0, 0.0),
+            ))
             .id()
     }
 
@@ -586,7 +600,7 @@ mod tests {
         let monster = spawn_monster_at_wall(&mut app);
         app.update();
 
-        assert_eq!(monster_health(&app, monster), Some(MONSTER_HEALTH));
+        assert_eq!(monster_health(&app, monster), Some(RED_SLIME.health));
     }
 
     #[test]
@@ -598,14 +612,14 @@ mod tests {
 
         assert_eq!(
             monster_health(&app, monster),
-            Some(MONSTER_HEALTH - THORNS_DAMAGE_PER_LEVEL)
+            Some(RED_SLIME.health - THORNS_DAMAGE_PER_LEVEL)
         );
     }
 
     #[test]
     fn thorns_can_kill() {
         let mut app = app();
-        set_level(&mut app, Upgrade::CastleThorns, MONSTER_HEALTH as u32);
+        set_level(&mut app, Upgrade::CastleThorns, RED_SLIME.health as u32);
         let monster = spawn_monster_at_wall(&mut app);
         app.update();
 
