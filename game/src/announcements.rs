@@ -13,6 +13,7 @@ use crate::{
     monster_kinds::MonsterKind,
     random::GameRng,
     tiers::{MovedUp, Tier},
+    wave_groups::ANY_GROUP_TITLES,
     waves::Waves,
 };
 
@@ -21,26 +22,6 @@ pub const ANNOUNCEMENT_DURATION: Duration = Duration::from_millis(4000);
 const FADE_IN: Duration = Duration::from_millis(300);
 const FADE_OUT: Duration = Duration::from_millis(1200);
 const SHADOW_ALPHA: f32 = 0.6;
-
-/// Titles for waves that bring nothing new, except more.
-const TITLES: &[&str] = &[
-    "They Brought Friends",
-    "More of the Same, but More",
-    "The Pond Must Be Empty by Now",
-    "A Damp Surprise",
-    "Nature Is Upset",
-    "The Swamp Sends Its Regards",
-    "Somebody Tell Them We're Closed",
-    "Slightly Too Many",
-    "Peace Talks Have Failed",
-    "Please Mind the Puddles",
-    "Not the Candles Again",
-    "They Know Where You Live",
-    "It's Getting Sticky",
-    "Evil Never Sleeps, Unfortunately",
-    "This Is About the Circle, Isn't It",
-    "An Unreasonable Amount of Wildlife",
-];
 
 /// A wave's announcement on screen.
 #[derive(Component, Debug)]
@@ -98,26 +79,28 @@ impl Plugin for AnnouncementsPlugin {
     }
 }
 
-/// The title of wave `wave`: its own if it brings a new kind of monster, or else the one of
-/// the `new_tier`, or else a random one other than `last`. Mentioning the new tier takes it.
+/// The title of the current wave: its own if it brings a new kind of monster, or else the one
+/// of the `new_tier`, or else a random one other than `last` that fits its attackers.
+/// Mentioning the new tier takes it. A boss is bigger news than another new kind.
 fn wave_title(
-    wave: u32,
+    waves: &Waves,
     last: &str,
     new_tier: &mut Option<Tier>,
     rng: &mut GameRng,
 ) -> &'static str {
-    let debut = MonsterKind::ALL
-        .into_iter()
+    let debut = waves
+        .debuts(waves.number)
         .map(MonsterKind::definition)
-        .find(|definition| definition.first_wave == wave);
+        .max_by_key(|definition| definition.boss);
     if let Some(definition) = debut {
         return definition.debut_title;
     }
     if let Some(tier) = new_tier.take() {
         return tier.definition().wave_title;
     }
-    let titles: Vec<&'static str> = TITLES
+    let titles: Vec<&'static str> = ANY_GROUP_TITLES
         .iter()
+        .chain(waves.group.titles)
         .copied()
         .filter(|title| *title != last)
         .collect();
@@ -148,7 +131,7 @@ fn announce_waves(
         commands.entity(announcement).despawn();
     }
     let last = &mut *last;
-    let title = wave_title(waves.number, last.title, &mut last.new_tier, &mut rng);
+    let title = wave_title(&waves, last.title, &mut last.new_tier, &mut rng);
     last.wave = waves.number;
     last.title = title;
 
@@ -237,16 +220,23 @@ mod tests {
             .collect()
     }
 
+    /// The wave that `kind` first appears in, if the castle grows by a tier every 20 waves.
+    fn debut_wave(kind: MonsterKind) -> Waves {
+        let reached = [0, 20, 40, 60];
+        let wave = Waves::at(0, &reached).arrival(kind).unwrap();
+        Waves::at(wave, &reached)
+    }
+
     #[test]
     fn waves_with_a_new_kind_have_their_own_title() {
         let mut rng = GameRng::seeded(1);
         for kind in MonsterKind::ALL {
             let definition = kind.definition();
             assert_eq!(
-                wave_title(definition.first_wave, "", &mut None, &mut rng),
+                wave_title(&debut_wave(kind), "", &mut None, &mut rng),
                 definition.debut_title
             );
-            assert!(!TITLES.contains(&definition.debut_title));
+            assert!(!ANY_GROUP_TITLES.contains(&definition.debut_title));
         }
     }
 
@@ -255,7 +245,7 @@ mod tests {
         let mut rng = GameRng::seeded(1);
         let mut last = "";
         for wave in 1..500 {
-            let title = wave_title(wave, last, &mut None, &mut rng);
+            let title = wave_title(&Waves::at(wave, &[0]), last, &mut None, &mut rng);
             assert_ne!(title, last, "wave {wave}");
             last = title;
         }
@@ -329,9 +319,19 @@ mod tests {
         let mut rng = GameRng::seeded(1);
         let mut new_tier = Some(Tier::Keep);
         let debut = MonsterKind::RedSlime.definition();
-        let title = wave_title(debut.first_wave, "", &mut new_tier, &mut rng);
+        let title = wave_title(
+            &Waves::at(debut.first_wave, &[0]),
+            "",
+            &mut new_tier,
+            &mut rng,
+        );
         assert_eq!(title, debut.debut_title);
-        let title = wave_title(debut.first_wave + 1, title, &mut new_tier, &mut rng);
+        let title = wave_title(
+            &Waves::at(debut.first_wave + 1, &[0]),
+            title,
+            &mut new_tier,
+            &mut rng,
+        );
         assert_eq!(title, Tier::Keep.definition().wave_title);
     }
 }

@@ -22,5 +22,6 @@ The second boss: the mayor comes to complain in person, and has to be defeated b
 
 ## Acceptance criteria
 - [ ] Tests: the mayor arrives exactly once, whenever the fence was built, and never without it.
+- [ ] Tests: the wave bar shows a boss that depends on a tier at least three waves ahead.
 - [ ] Tests: the keep can't be bought before, and can after.
 - [ ] A simulated run with a sensible army defeats the mayor within a few waves.

@@ -32,6 +32,7 @@ pub mod unit_info;
 pub mod unit_sizes;
 pub mod upgrades;
 pub mod wave_bar;
+pub mod wave_groups;
 pub mod waves;
 
 /// Adds all of the game's systems. `main` combines it with Bevy's `DefaultPlugins`.

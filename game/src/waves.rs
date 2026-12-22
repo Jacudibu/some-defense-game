@@ -5,8 +5,10 @@
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
 //! on a circle around everything the camera shows, so a wave closes in from all sides at once.
 //! The first few waves appear closer, right at the edges of the view, so a run starts quickly.
-//! Each monster's kind is picked at random from the kinds that can appear in the wave,
-//! since tougher kinds only join in later waves. Bosses arrive once, together with their wave.
+//!
+//! Each wave is one [group](crate::wave_groups) of attackers that belong together, and tougher
+//! kinds only join in later waves. When a kind arrives depends on when the castle reached the
+//! tier that annoys it. Bosses arrive once, together with their wave.
 
 use std::time::Duration;
 
@@ -19,7 +21,8 @@ use crate::{
     monsters::monster,
     random::GameRng,
     scene::{MainCamera, Zoom, upcoming_ground_half_size},
-    tiers::CurrentTier,
+    tiers::{CurrentTier, Tier},
+    wave_groups::{GROUPS, SLIMES_ONLY, WaveGroup},
 };
 
 /// Time from the start of one wave to the start of the next.
@@ -71,15 +74,6 @@ pub fn monsters_in_wave(wave: u32) -> u32 {
     2 + wave + wave * wave / 4
 }
 
-/// Time from the start of wave `wave` to the start of the next.
-pub fn time_after_wave(wave: u32) -> Duration {
-    if MonsterKind::bosses_of_wave(wave).next().is_some() {
-        BOSS_BREAK
-    } else {
-        WAVE_INTERVAL
-    }
-}
-
 /// Progress through the waves.
 #[derive(Resource, Debug)]
 pub struct Waves {
@@ -91,6 +85,10 @@ pub struct Waves {
     spawn_timer: Timer,
     /// Bosses that haven't appeared yet.
     bosses: Vec<MonsterKind>,
+    /// What the current wave is made of.
+    pub group: &'static WaveGroup,
+    /// For each tier the castle has reached, which wave was the current one back then.
+    reached: Vec<u32>,
 }
 
 impl Default for Waves {
@@ -101,26 +99,103 @@ impl Default for Waves {
             to_spawn: 0,
             spawn_timer: Timer::new(Duration::MAX, TimerMode::Repeating),
             bosses: Vec::new(),
+            group: &SLIMES_ONLY,
+            reached: Vec::new(),
         }
     }
 }
 
 impl Waves {
+    /// Remembers that the castle has reached `tier`, and all tiers before it.
+    fn reach(&mut self, tier: Tier) {
+        let tiers = Tier::ALL.iter().filter(|other| **other <= tier).count();
+        while self.reached.len() < tiers {
+            self.reached.push(self.number);
+        }
+    }
+
+    /// The first wave that `kind` appears in, or `None` if the castle isn't big enough to annoy
+    /// it yet.
+    pub fn arrival(&self, kind: MonsterKind) -> Option<u32> {
+        let definition = kind.definition();
+        let tier = Tier::ALL
+            .iter()
+            .position(|tier| *tier == definition.annoyed_by)?;
+        Some(self.reached.get(tier)? + definition.first_wave)
+    }
+
+    /// Whether `kind` can appear in the current wave.
+    fn has_arrived(&self, kind: MonsterKind) -> bool {
+        self.arrival(kind).is_some_and(|wave| wave <= self.number)
+    }
+
+    /// The kinds that appear for the first time in wave `wave`.
+    pub fn debuts(&self, wave: u32) -> impl Iterator<Item = MonsterKind> {
+        MonsterKind::ALL
+            .into_iter()
+            .filter(move |kind| self.arrival(*kind) == Some(wave))
+    }
+
+    /// The bosses that arrive together with wave `wave`.
+    pub fn bosses(&self, wave: u32) -> impl Iterator<Item = MonsterKind> {
+        self.debuts(wave).filter(|kind| kind.definition().boss)
+    }
+
+    /// Time from the start of wave `wave` to the start of the next.
+    fn time_after(&self, wave: u32) -> Duration {
+        if self.bosses(wave).next().is_some() {
+            BOSS_BREAK
+        } else {
+            WAVE_INTERVAL
+        }
+    }
+
     /// Time until the wave that is `ahead` waves after the current one starts. 1 is the next
     /// wave.
     pub fn time_until(&self, ahead: u32) -> Duration {
         let between: Duration = (1..ahead)
-            .map(|ahead| time_after_wave(self.number + ahead))
+            .map(|ahead| self.time_after(self.number + ahead))
             .sum();
         self.next_wave.remaining() + between
     }
 
-    fn start_next_wave(&mut self) {
+    /// A random group for the current wave. If somebody appears for the first time, it's one
+    /// that they're in.
+    fn random_group(&self, rng: &mut GameRng) -> &'static WaveGroup {
+        let mut groups: Vec<&'static WaveGroup> = GROUPS
+            .iter()
+            .copied()
+            .filter(|group| self.has_arrived(group.members[0].0))
+            .collect();
+        for debut in self.debuts(self.number) {
+            if groups.iter().any(|group| group.contains(debut)) {
+                groups.retain(|group| group.contains(debut));
+            }
+        }
+        if groups.is_empty() {
+            return &SLIMES_ONLY;
+        }
+        groups[rng.random_range(0..groups.len())]
+    }
+
+    fn start_next_wave(&mut self, rng: &mut GameRng) {
         self.number += 1;
-        self.next_wave.set_duration(time_after_wave(self.number));
+        self.group = self.random_group(rng);
+        self.next_wave.set_duration(self.time_after(self.number));
         self.to_spawn += monsters_in_wave(self.number);
-        self.bosses.extend(MonsterKind::bosses_of_wave(self.number));
+        let bosses: Vec<_> = self.bosses(self.number).collect();
+        self.bosses.extend(bosses);
         self.spawn_timer = Timer::new(SPAWN_DURATION / self.to_spawn, TimerMode::Repeating);
+    }
+
+    /// The state in wave `number`, after the castle reached each tier in the given waves.
+    #[cfg(test)]
+    pub fn at(number: u32, reached: &[u32]) -> Self {
+        Self {
+            number,
+            reached: reached.to_vec(),
+            ..default()
+        }
     }
 }
 
@@ -153,10 +228,16 @@ fn reset_waves(mut waves: ResMut<Waves>) {
     *waves = Waves::default();
 }
 
-fn advance_waves(time: Res<Time>, mut waves: ResMut<Waves>) {
+fn advance_waves(
+    time: Res<Time>,
+    mut waves: ResMut<Waves>,
+    tier: Res<CurrentTier>,
+    mut rng: ResMut<GameRng>,
+) {
+    waves.reach(tier.0);
     let wave_due = waves.next_wave.tick(time.delta()).just_finished();
     if waves.number == 0 || wave_due {
-        waves.start_next_wave();
+        waves.start_next_wave(&mut rng);
     }
 }
 
@@ -183,8 +264,11 @@ fn spawn_monsters(
         .times_finished_this_tick()
         .min(waves.to_spawn);
     let mut kinds: Vec<MonsterKind> = std::mem::take(&mut waves.bosses);
-    let mix: Vec<MonsterKind> = MonsterKind::in_wave(waves.number).collect();
-    kinds.extend((0..count).map(|_| mix[rng.random_range(0..mix.len())]));
+    kinds.extend((0..count).map(|_| {
+        waves
+            .group
+            .random_member(|kind| waves.has_arrived(kind), &mut rng)
+    }));
     for kind in kinds {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         let direction = Vec3::new(angle.cos(), 0.0, angle.sin());
@@ -223,7 +307,6 @@ mod tests {
     use super::*;
     use crate::monsters::Monster;
     use crate::scene::{GROUND_SIZE, visible_ground_half_size};
-    use crate::tiers::Tier;
     use bevy::time::TimeUpdateStrategy;
 
     const FRAME: Duration = Duration::from_millis(100);
@@ -411,5 +494,60 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tougher_slimes_join_in_later_waves() {
+        let arrived = |wave| {
+            let waves = Waves::at(wave, &[0]);
+            MonsterKind::ALL
+                .into_iter()
+                .filter(|kind| !kind.definition().boss && waves.has_arrived(*kind))
+                .collect::<Vec<_>>()
+        };
+        let slimes = [
+            MonsterKind::GreenSlime,
+            MonsterKind::RedSlime,
+            MonsterKind::BlueSlime,
+        ];
+        assert_eq!(arrived(1), slimes[..1]);
+        assert_eq!(arrived(2), slimes[..1]);
+        assert_eq!(arrived(3), slimes[..2]);
+        assert_eq!(arrived(6), slimes);
+        assert_eq!(arrived(100), slimes, "nobody else without a bigger castle");
+        let bosses: Vec<_> = Waves::at(1, &[0]).bosses(8).collect();
+        assert_eq!(bosses, [MonsterKind::SlimeKing]);
+    }
+
+    #[test]
+    fn tiers_count_from_when_they_were_reached() {
+        let mut app = app();
+        app.update();
+        let reached = |app: &App| app.world().resource::<Waves>().reached.clone();
+        assert_eq!(reached(&app), [0]);
+
+        run_for(&mut app, WAVE_INTERVAL * 3);
+        app.insert_resource(CurrentTier(Tier::FortifiedCircle));
+        app.update();
+        let number = app.world().resource::<Waves>().number;
+        assert!(number > 1);
+        assert_eq!(reached(&app), [0, number]);
+
+        app.insert_resource(CurrentTier(Tier::RitualCircle));
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+        assert_eq!(reached(&app), [0], "a new run starts over");
+    }
+
+    #[test]
+    fn starting_in_a_later_tier_counts_as_reaching_all_before_it() {
+        let mut app = app();
+        app.insert_resource(crate::tiers::StartingTier(Tier::Castle));
+        app.update();
+        assert_eq!(app.world().resource::<Waves>().reached, [0; 4]);
     }
 }

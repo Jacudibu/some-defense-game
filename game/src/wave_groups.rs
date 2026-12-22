@@ -1,0 +1,106 @@
+//! What waves are made of (see `docs/gdd/progression.md`): each wave is one group of attackers
+//! that belong together, with titles that fit them.
+
+use rand::RngExt;
+
+use crate::{monster_kinds::MonsterKind, random::GameRng};
+
+/// Attackers that arrive together.
+#[derive(Debug, PartialEq)]
+pub struct WaveGroup {
+    /// Who's in it, and how common they are compared to the others. The group only comes once
+    /// the first kind has arrived. The others join in once they have, too.
+    pub members: &'static [(MonsterKind, u32)],
+    /// Titles for its waves, on top of [`ANY_GROUP_TITLES`].
+    pub titles: &'static [&'static str],
+}
+
+impl WaveGroup {
+    pub fn contains(&self, kind: MonsterKind) -> bool {
+        self.members.iter().any(|(member, _)| *member == kind)
+    }
+
+    /// A random member out of those that have `arrived`.
+    pub fn random_member(
+        &self,
+        arrived: impl Fn(MonsterKind) -> bool,
+        rng: &mut GameRng,
+    ) -> MonsterKind {
+        let members = || self.members.iter().filter(|(kind, _)| arrived(*kind));
+        let total: u32 = members().map(|(_, weight)| weight).sum();
+        let mut pick = rng.random_range(0..total.max(1));
+        for (kind, weight) in members() {
+            if pick < *weight {
+                return *kind;
+            }
+            pick -= weight;
+        }
+        self.members[0].0
+    }
+}
+
+pub const SLIMES_ONLY: WaveGroup = WaveGroup {
+    members: &[
+        (MonsterKind::GreenSlime, 1),
+        (MonsterKind::RedSlime, 1),
+        (MonsterKind::BlueSlime, 1),
+    ],
+    titles: &[
+        "The Pond Must Be Empty by Now",
+        "A Damp Surprise",
+        "Nature Is Upset",
+        "The Swamp Sends Its Regards",
+        "Please Mind the Puddles",
+        "It's Getting Sticky",
+        "An Unreasonable Amount of Wildlife",
+    ],
+};
+
+/// Every group there is.
+pub const GROUPS: &[&WaveGroup] = &[&SLIMES_ONLY];
+
+/// Titles that fit everyone.
+pub const ANY_GROUP_TITLES: &[&str] = &[
+    "They Brought Friends",
+    "More of the Same, but More",
+    "Somebody Tell Them We're Closed",
+    "Slightly Too Many",
+    "Peace Talks Have Failed",
+    "Not the Candles Again",
+    "They Know Where You Live",
+    "Evil Never Sleeps, Unfortunately",
+    "This Is About the Circle, Isn't It",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everyone_but_bosses_is_in_a_group() {
+        for kind in MonsterKind::ALL {
+            let grouped = GROUPS.iter().any(|group| group.contains(kind));
+            assert_eq!(grouped, !kind.definition().boss, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn members_are_picked_by_weight_and_only_once_they_arrived() {
+        let group = WaveGroup {
+            members: &[
+                (MonsterKind::GreenSlime, 3),
+                (MonsterKind::RedSlime, 1),
+                (MonsterKind::BlueSlime, 100),
+            ],
+            titles: &[],
+        };
+        let mut rng = GameRng::seeded(5);
+        let picked: Vec<_> = (0..4000)
+            .map(|_| group.random_member(|kind| kind != MonsterKind::BlueSlime, &mut rng))
+            .collect();
+        let count = |kind| picked.iter().filter(|picked| **picked == kind).count();
+        assert_eq!(count(MonsterKind::BlueSlime), 0);
+        let red = count(MonsterKind::RedSlime);
+        assert!((900..1100).contains(&red), "{red}");
+    }
+}

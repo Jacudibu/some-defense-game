@@ -45,7 +45,7 @@ Moving up is **optional**. Waves get harder either way, but new groups of attack
 
 ## Who attacks when
 
-*Planned.* Slimes come from the start. Every other group of attackers arrives **a number of waves after the castle reaches the tier that annoys them**, bosses included. So whoever builds the fence late also meets the villagers and their mayor late.
+Slimes come from the start. Every other group of attackers arrives **a number of waves after the castle reaches the tier that annoys them**, bosses included. So whoever builds the fence late also meets the villagers and their mayor late.
 
 Each wave is one **group that belongs together**, such as only slimes, villagers with a few dogs, or a whole pack of dogs, and gets a title to match.
 

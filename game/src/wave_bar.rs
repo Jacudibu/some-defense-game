@@ -6,7 +6,6 @@ use bevy::prelude::*;
 
 use crate::{
     GameSystems, configure_game_systems,
-    monster_kinds::MonsterKind,
     waves::{WAVE_INTERVAL, Waves},
 };
 
@@ -98,7 +97,7 @@ fn move_markers(
 ) {
     for (marker, mut node, mut color, children) in &mut markers {
         let wave = waves.number + marker.0;
-        let boss = MonsterKind::bosses_of_wave(wave).next().is_some();
+        let boss = waves.bosses(wave).next().is_some();
         let (size, marker_color) = if boss {
             (BOSS_MARKER_SIZE, BOSS_MARKER_COLOR)
         } else {
@@ -128,6 +127,7 @@ fn move_markers(
 mod tests {
     use super::*;
     use crate::{
+        monster_kinds::MonsterKind,
         random::GameRng,
         waves::{BOSS_BREAK, WavesPlugin},
     };
