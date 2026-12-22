@@ -15,6 +15,7 @@ pub mod ghosts;
 pub mod ghouls;
 pub mod health_bars;
 pub mod identities;
+pub mod introductions;
 pub mod monster_kinds;
 pub mod monsters;
 pub mod movement;
@@ -53,6 +54,7 @@ impl Plugin for GamePlugin {
             monsters::MonstersPlugin,
             waves::WavesPlugin,
             announcements::AnnouncementsPlugin,
+            introductions::IntroductionsPlugin,
             player::PlayerPlugin,
             ghouls::GhoulsPlugin,
             skeleton_archers::SkeletonArchersPlugin,

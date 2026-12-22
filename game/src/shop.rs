@@ -63,6 +63,24 @@ impl UnitKind {
         }
     }
 
+    /// What's said about it when the first one is hired.
+    pub fn introduction(self) -> &'static str {
+        match self {
+            UnitKind::Ghoul => {
+                "Somehow, those guys started following you. But don't count on them to do the \
+                 laundry or wash dishes for you."
+            }
+            UnitKind::SkeletonArcher => {
+                "They throw what they have, and what they have is themselves. Please don't ask \
+                 where the spare parts come from."
+            }
+            UnitKind::Ghost => {
+                "Can't fight, can't lift, can't open doors. But very good at collecting what \
+                 others leave behind."
+            }
+        }
+    }
+
     /// The price of the first unit of this kind.
     pub fn base_price(self) -> u32 {
         match self {

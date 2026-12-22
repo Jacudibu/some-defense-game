@@ -42,9 +42,35 @@ const TITLES: &[&str] = &[
     "An Unreasonable Amount of Wildlife",
 ];
 
-/// A wave's announcement on screen, and how long it has been there.
+/// A wave's announcement on screen.
 #[derive(Component, Debug)]
-pub struct Announcement(Timer);
+pub struct Announcement;
+
+/// Text that fades in, stays for a while, fades out and is gone. Its lines are its children,
+/// see [`fading_line`].
+#[derive(Component, Debug)]
+pub struct Fading(Timer);
+
+impl Fading {
+    /// `duration` includes fading in and out.
+    pub fn for_duration(duration: Duration) -> Self {
+        Self(Timer::new(duration, TimerMode::Once))
+    }
+}
+
+/// A centered line of [`Fading`] text. It starts out invisible.
+pub fn fading_line(text: String, size: f32) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont::from_font_size(size),
+        TextLayout::justify(Justify::Center),
+        TextColor(Color::WHITE.with_alpha(0.0)),
+        TextShadow {
+            offset: Vec2::splat(2.0),
+            color: Color::BLACK.with_alpha(0.0),
+        },
+    )
+}
 
 /// What was announced last this run.
 #[derive(Resource, Debug, Default)]
@@ -65,7 +91,7 @@ impl Plugin for AnnouncementsPlugin {
             .add_systems(OnEnter(GameState::Playing), forget_announcements)
             .add_systems(
                 Update,
-                (announce_waves, fade_announcements)
+                (announce_waves, fade_texts)
                     .chain()
                     .in_set(GameSystems::Feedback),
             );
@@ -126,22 +152,10 @@ fn announce_waves(
     last.wave = waves.number;
     last.title = title;
 
-    // It starts out invisible and fades in.
-    let line = |text: String, size: f32| {
-        (
-            Text::new(text),
-            TextFont::from_font_size(size),
-            TextLayout::justify(Justify::Center),
-            TextColor(Color::WHITE.with_alpha(0.0)),
-            TextShadow {
-                offset: Vec2::splat(2.0),
-                color: Color::BLACK.with_alpha(0.0),
-            },
-        )
-    };
     commands.spawn((
         Name::new("Wave announcement"),
-        Announcement(Timer::new(ANNOUNCEMENT_DURATION, TimerMode::Once)),
+        Announcement,
+        Fading::for_duration(ANNOUNCEMENT_DURATION),
         DespawnOnExit(GameState::Playing),
         Node {
             position_type: PositionType::Absolute,
@@ -153,33 +167,31 @@ fn announce_waves(
             ..default()
         },
         children![
-            line(format!("Wave {}", waves.number), 22.0),
-            line(title.to_string(), 36.0),
+            fading_line(format!("Wave {}", waves.number), 22.0),
+            fading_line(title.to_string(), 36.0),
         ],
     ));
 }
 
-/// How visible an announcement is after `elapsed`, from 0 to 1.
-fn visibility(elapsed: Duration) -> f32 {
+/// How visible text that stays for `duration` is after `elapsed`, from 0 to 1.
+fn visibility(elapsed: Duration, duration: Duration) -> f32 {
     let fade_in = elapsed.div_duration_f32(FADE_IN);
-    let fade_out = ANNOUNCEMENT_DURATION
-        .saturating_sub(elapsed)
-        .div_duration_f32(FADE_OUT);
+    let fade_out = duration.saturating_sub(elapsed).div_duration_f32(FADE_OUT);
     fade_in.min(fade_out).clamp(0.0, 1.0)
 }
 
-fn fade_announcements(
+fn fade_texts(
     mut commands: Commands,
     time: Res<Time>,
-    mut announcements: Query<(Entity, &mut Announcement, &Children)>,
+    mut texts: Query<(Entity, &mut Fading, &Children)>,
     mut lines: Query<(&mut TextColor, &mut TextShadow)>,
 ) {
-    for (entity, mut announcement, children) in &mut announcements {
-        if announcement.0.tick(time.delta()).is_finished() {
+    for (entity, mut fading, children) in &mut texts {
+        if fading.0.tick(time.delta()).is_finished() {
             commands.entity(entity).despawn();
             continue;
         }
-        let alpha = visibility(announcement.0.elapsed());
+        let alpha = visibility(fading.0.elapsed(), fading.0.duration());
         for child in children.iter() {
             if let Ok((mut color, mut shadow)) = lines.get_mut(child) {
                 color.0.set_alpha(alpha);
@@ -265,11 +277,17 @@ mod tests {
 
     #[test]
     fn announcements_fade_in_and_out() {
-        assert_eq!(visibility(Duration::ZERO), 0.0);
-        assert_eq!(visibility(ANNOUNCEMENT_DURATION / 2), 1.0);
-        let fading = visibility(ANNOUNCEMENT_DURATION - FADE_OUT / 2);
+        assert_eq!(visibility(Duration::ZERO, ANNOUNCEMENT_DURATION), 0.0);
+        assert_eq!(
+            visibility(ANNOUNCEMENT_DURATION / 2, ANNOUNCEMENT_DURATION),
+            1.0
+        );
+        let fading = visibility(ANNOUNCEMENT_DURATION - FADE_OUT / 2, ANNOUNCEMENT_DURATION);
         assert!((fading - 0.5).abs() < 1e-3, "{fading}");
-        assert_eq!(visibility(ANNOUNCEMENT_DURATION), 0.0);
+        assert_eq!(
+            visibility(ANNOUNCEMENT_DURATION, ANNOUNCEMENT_DURATION),
+            0.0
+        );
     }
 
     #[test]

@@ -17,7 +17,7 @@ Each button buys one more unit of a type: ghouls, skeleton archers and ghosts. N
 
 The castle's tier and its corner towers set how many archers there's room for (see [Progression](progression.md#castle-tiers)). That keeps bones from doing all the work, and makes ghouls the swarm.
 
-*Planned:* hiring the first unit of a kind shows a line about it. For ghouls: "Somehow, those guys started following you. But don't count on them to do the laundry or wash dishes for you."
+Hiring the first unit of a kind in a run shows a line about it. For ghouls: "Somehow, those guys started following you. But don't count on them to do the laundry or wash dishes for you."
 
 ### Upgrades
 
