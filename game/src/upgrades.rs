@@ -97,7 +97,7 @@ impl Upgrade {
     /// The castle tier it needs.
     pub fn required_tier(self) -> Tier {
         match self {
-            Upgrade::CastleThorns => Tier::Castle,
+            Upgrade::CastleThorns => Tier::Keep,
             _ => match self.owner() {
                 UpgradeOwner::Unit(kind) => kind.required_tier(),
                 UpgradeOwner::Player | UpgradeOwner::Castle => Tier::default(),

@@ -98,16 +98,33 @@ pub const TOWER: TierDefinition = TierDefinition {
     view_height: 40.0,
 };
 
+/// Low stone walls around the tower. It's about surviving.
+pub const KEEP: TierDefinition = TierDefinition {
+    name: "Keep",
+    radius: 4.1,
+    wall_height: 1.6,
+    blocks_units: true,
+    top: TOWER.top,
+    patrol_radius: TOWER.patrol_radius,
+    archer_range: 16.0,
+    archer_spots: 5,
+    health: 60.0,
+    price: 250,
+    boss: None,
+    wave_title: "They're Investing in Walls",
+    view_height: 44.0,
+};
+
 pub const CASTLE: TierDefinition = TierDefinition {
     name: "Castle",
-    radius: 4.0,
+    radius: 4.6,
     wall_height: 3.0,
     blocks_units: true,
     top: 3.0,
     patrol_radius: 3.4,
     archer_range: 16.0,
     archer_spots: 5,
-    health: 60.0,
+    health: 70.0,
     price: 400,
     boss: None,
     wave_title: "It's Legally a Castle",
@@ -120,15 +137,17 @@ pub enum Tier {
     RitualCircle,
     FortifiedCircle,
     Tower,
+    Keep,
     Castle,
 }
 
 impl Tier {
     /// Every tier, from the first to the last.
-    pub const ALL: [Tier; 4] = [
+    pub const ALL: [Tier; 5] = [
         Tier::RitualCircle,
         Tier::FortifiedCircle,
         Tier::Tower,
+        Tier::Keep,
         Tier::Castle,
     ];
 
@@ -137,6 +156,7 @@ impl Tier {
             Tier::RitualCircle => &RITUAL_CIRCLE,
             Tier::FortifiedCircle => &FORTIFIED_CIRCLE,
             Tier::Tower => &TOWER,
+            Tier::Keep => &KEEP,
             Tier::Castle => &CASTLE,
         }
     }
@@ -355,5 +375,15 @@ mod tests {
         }
         assert!(walked(&app) > 0.0);
         assert_eq!(app.world().resource::<CurrentTier>().0, Tier::Tower);
+    }
+
+    #[test]
+    fn the_keep_stands_around_the_tower() {
+        assert_eq!(Tier::Tower.next(), Some(Tier::Keep));
+        assert_eq!(Tier::Keep.next(), Some(Tier::Castle));
+        // Archers stay where they are.
+        assert_eq!(KEEP.top, TOWER.top);
+        assert_eq!(KEEP.patrol_radius, TOWER.patrol_radius);
+        assert_eq!(KEEP.archer_spots, TOWER.archer_spots);
     }
 }

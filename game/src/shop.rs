@@ -830,7 +830,7 @@ mod tests {
                 Upgrade::SkeletonArcherDamage.into(),
                 "Damage: needs\nFortified circle",
             ),
-            (Upgrade::CastleThorns.into(), "Thorns: needs\nCastle"),
+            (Upgrade::CastleThorns.into(), "Thorns: needs\nKeep"),
         ];
         for (item, label) in locked {
             assert_eq!(button_text(&mut app, item), (label.to_string(), true));
@@ -853,7 +853,7 @@ mod tests {
         request(&mut app, UnitKind::SkeletonArcher);
         assert_eq!(count::<With<SkeletonArcher>>(&mut app), 1);
 
-        app.insert_resource(CurrentTier(Tier::Castle));
+        app.insert_resource(CurrentTier(Tier::Keep));
         app.update();
         assert!(!button_text(&mut app, Upgrade::CastleThorns).1);
     }

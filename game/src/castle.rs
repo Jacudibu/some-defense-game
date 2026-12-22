@@ -685,10 +685,10 @@ mod tests {
     #[test]
     fn repairs_heal_the_castle_up_to_its_maximum() {
         let mut app = app();
-        set_health(&mut app, 10.0);
+        set_health(&mut app, CASTLE_MAX_HEALTH - 30.0);
         app.world_mut().write_message(Bought(ShopItem::Repair));
         app.update();
-        assert_eq!(health(&mut app), 10.0 + REPAIR_AMOUNT);
+        assert_eq!(health(&mut app), CASTLE_MAX_HEALTH - 30.0 + REPAIR_AMOUNT);
 
         for _ in 0..10 {
             app.world_mut().write_message(Bought(ShopItem::Repair));

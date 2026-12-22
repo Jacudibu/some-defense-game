@@ -17,7 +17,9 @@ use crate::{
     castle::{Castle, CastleHealth},
     configure_game_systems,
     souls::SoulArrived,
-    tiers::{CASTLE, CurrentTier, FORTIFIED_CIRCLE, MovedUp, MovingUp, RITUAL_CIRCLE, TOWER, Tier},
+    tiers::{
+        CASTLE, CurrentTier, FORTIFIED_CIRCLE, KEEP, MovedUp, MovingUp, RITUAL_CIRCLE, TOWER, Tier,
+    },
 };
 
 /// How long the castle shakes after a hit.
@@ -44,6 +46,10 @@ const STANDING_STONES: usize = 7;
 const STAKES: usize = 48;
 /// The palisade has a gap for each gate, this wide in radians.
 const GATE_GAP: f32 = 0.35;
+/// Stone walls are made of this many straight pieces, two of which make room for each gate.
+const WALL_PIECES: usize = 32;
+const WALL_THICKNESS: f32 = 0.35;
+const BATTLEMENT_HEIGHT: f32 = 0.25;
 /// The scorched ground and the chalk lie this high above the ground, below any shadows.
 const SCORCHED_HEIGHT: f32 = 0.006;
 const CHALK_HEIGHT: f32 = 0.012;
@@ -180,6 +186,12 @@ fn around(angle: f32, radius: f32, y: f32) -> Vec3 {
     Vec3::new(angle.sin() * radius, y, angle.cos() * radius)
 }
 
+/// How far `angle` is from the nearest gate, in radians.
+fn angle_from_gate(angle: f32) -> f32 {
+    let quarter = TAU / 4.0;
+    (angle + quarter / 2.0).rem_euclid(quarter) - quarter / 2.0
+}
+
 /// Lays flat shapes, which face +Z, on the ground at height `y`.
 fn lying(y: f32) -> Transform {
     Transform::from_xyz(0.0, y, 0.0)
@@ -276,16 +288,14 @@ impl Builder<'_, '_> {
         }
     }
 
-    /// Standing stones and a palisade of bones, with a gap at each gate.
-    fn fortifications(&mut self) {
-        let CastleMaterials { bone, stone, .. } = self.materials;
+    /// A palisade of bones, with a gap at each gate.
+    fn palisade(&mut self) {
+        let bone = &self.materials.bone;
         let stake = self.meshes.add(Cone::new(0.14, 1.0));
         let distance = FORTIFIED_CIRCLE.radius - 0.15;
         for i in 0..STAKES {
             let angle = (i as f32 + 0.5) / STAKES as f32 * TAU;
-            let quarter = TAU / 4.0;
-            let from_gate = (angle + quarter / 2.0).rem_euclid(quarter) - quarter / 2.0;
-            if from_gate.abs() < GATE_GAP / 2.0 {
+            if angle_from_gate(angle).abs() < GATE_GAP / 2.0 {
                 continue;
             }
             // Uneven stakes look handmade.
@@ -294,7 +304,10 @@ impl Builder<'_, '_> {
                 .with_scale(Vec3::new(1.0, height, 1.0));
             self.part(&stake, bone, at);
         }
+    }
 
+    fn standing_stones(&mut self) {
+        let stone = &self.materials.stone;
         let standing_stone = self.meshes.add(Cuboid::new(0.55, 1.0, 0.3));
         for i in 0..STANDING_STONES {
             let angle = (i as f32 + 0.5) / STANDING_STONES as f32 * TAU;
@@ -322,6 +335,32 @@ impl Builder<'_, '_> {
             .add(Cylinder::new(TOWER.patrol_radius + 0.35, top));
         let at = Transform::from_xyz(0.0, TOWER.top - top / 2.0, 0.0);
         self.part(&platform, stone, at);
+    }
+
+    /// A round stone wall with battlements and four gates. It reaches out to `radius`.
+    fn wall(&mut self, radius: f32, height: f32) {
+        let stone = &self.materials.stone;
+        let distance = radius - WALL_THICKNESS / 2.0;
+        // Straight pieces, just long enough to touch at the outside.
+        let step = TAU / WALL_PIECES as f32;
+        let length = 2.0 * radius * (step / 2.0).tan();
+        let piece = self.meshes.add(Cuboid::new(length, height, WALL_THICKNESS));
+        let battlement =
+            self.meshes
+                .add(Cuboid::new(length * 0.5, BATTLEMENT_HEIGHT, WALL_THICKNESS));
+        for i in 0..WALL_PIECES {
+            let angle = (i as f32 + 0.5) * step;
+            if angle_from_gate(angle).abs() < step {
+                continue;
+            }
+            let at = |y| {
+                Transform::from_translation(around(angle, distance, y))
+                    .with_rotation(Quat::from_rotation_y(angle))
+            };
+            self.part(&piece, stone, at(height / 2.0));
+            let top = height + BATTLEMENT_HEIGHT / 2.0;
+            self.part(&battlement, stone, at(top));
+        }
     }
 
     fn castle(&mut self) {
@@ -364,13 +403,22 @@ fn build_model(
                         return;
                     }
                     builder.ritual_circle();
+                    // Each tier keeps most of what the last ones built. Only what's new rises.
+                    let rises = |new_in: Tier| moved_up && tier.0 == new_in;
                     if tier.0 >= Tier::FortifiedCircle {
-                        builder.rising = moved_up && tier.0 == Tier::FortifiedCircle;
-                        builder.fortifications();
+                        builder.rising = rises(Tier::FortifiedCircle);
+                        builder.standing_stones();
+                    }
+                    if matches!(tier.0, Tier::FortifiedCircle | Tier::Tower) {
+                        builder.palisade();
                     }
                     if tier.0 >= Tier::Tower {
-                        builder.rising = moved_up;
+                        builder.rising = rises(Tier::Tower);
                         builder.tower();
+                    }
+                    if tier.0 >= Tier::Keep {
+                        builder.rising = rises(Tier::Keep);
+                        builder.wall(KEEP.radius, KEEP.wall_height);
                     }
                 });
         });
@@ -708,5 +756,24 @@ mod tests {
             .iter(app.world())
             .count();
         assert_eq!(rings, 0, "the shockwave is gone");
+    }
+
+    #[test]
+    fn only_the_walls_rise_when_the_keep_is_built() {
+        let mut app = app(Tier::Tower);
+        app.world_mut().resource_mut::<MovingUp>().start(Tier::Keep);
+        while app.world().resource::<MovingUp>().is_active() {
+            app.update();
+        }
+        let count = |app: &mut App, rising: bool| {
+            app.world_mut()
+                .query::<(&CastlePart, Has<Rising>)>()
+                .iter(app.world())
+                .filter(|(_, rises)| *rises == rising)
+                .count()
+        };
+        let pieces = WALL_PIECES - 8;
+        assert_eq!(count(&mut app, true), pieces * 2, "walls and battlements");
+        assert!(count(&mut app, false) > 0, "the rest was there before");
     }
 }

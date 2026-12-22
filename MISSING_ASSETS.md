@@ -26,6 +26,7 @@ Buildings are made of simple shapes for now, in `game/src/castle_models.rs`. All
 - [ ] Ritual circle: chalk, candles and skulls
 - [ ] Fortified circle: a bone palisade and standing stones around the ritual circle
 - [ ] Tower: a crooked tower in the middle of the fortified circle
+- [ ] Keep: low stone walls with battlements around the tower, in place of the palisade
 - [ ] Castle: walls with gates, a plain cylinder for now
 
 ## Sounds
