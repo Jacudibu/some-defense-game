@@ -15,10 +15,14 @@ use crate::{
     game_over::clear_last_run,
     movement::Velocity,
     scene::GROUND_SIZE,
+    shop::Purchases,
+    upgrades::{Upgrade, level, speed_factor},
 };
 
 /// Walking speed, in world units per second.
 pub const PLAYER_SPEED: f32 = 6.0;
+/// Each level of the speed upgrade adds this much of the base speed.
+pub const PLAYER_SPEED_PER_LEVEL: f32 = 0.1;
 pub const PLAYER_RADIUS: f32 = 0.5;
 pub const PLAYER_HEIGHT: f32 = 1.7;
 pub const PLAYER_DAMAGE: f32 = 2.0;
@@ -78,7 +82,13 @@ fn spawn_player(mut commands: Commands) {
 fn steer_with_keyboard(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut players: Query<&mut Velocity, With<Player>>,
+    purchases: Option<Res<Purchases>>,
 ) {
+    let speed = PLAYER_SPEED
+        * speed_factor(
+            level(purchases.as_deref(), Upgrade::PlayerSpeed),
+            PLAYER_SPEED_PER_LEVEL,
+        );
     let Some(keys) = keys else {
         return;
     };
@@ -94,7 +104,7 @@ fn steer_with_keyboard(
         }
     }
     for mut velocity in &mut players {
-        velocity.0 = direction.normalize_or_zero() * PLAYER_SPEED;
+        velocity.0 = direction.normalize_or_zero() * speed;
     }
 }
 
@@ -246,5 +256,18 @@ mod tests {
 
         let player = player(&mut app);
         assert_eq!(position(&app, player), START_POSITION);
+    }
+
+    #[test]
+    fn speed_upgrades_make_the_player_faster() {
+        let base = walk(&mut app(), &[KeyCode::KeyD]).length();
+
+        let mut app = app();
+        let mut purchases = Purchases::default();
+        purchases.set_bought(Upgrade::PlayerSpeed, 2);
+        app.insert_resource(purchases);
+        let upgraded = walk(&mut app, &[KeyCode::KeyD]).length();
+
+        assert!((upgraded / base - 1.2).abs() < 1e-3, "{base} {upgraded}");
     }
 }

@@ -47,7 +47,8 @@ Goal: collectors automate gathering gold, and upgrades give gold a second use be
 - 0014 Upgrade buttons and knight upgrades
 - 0015 Archer and collector upgrades
 - 0016 Random unit sizes
-- 0017 Coin magnet and a larger pickup range
+- 0017 Player upgrades and a larger pickup range
+- 0018 Missed arrows stick in the ground
 
 More tasks may join as we play.
 

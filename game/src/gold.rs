@@ -1,16 +1,32 @@
 //! Gold (see `docs/gdd/economy.md`): monsters drop a coin where they die, coins stay until
 //! someone picks them up, and the player character's pickups count immediately.
+//!
+//! The player character reaches a little beyond its own size for coins, and with the magnet
+//! upgrade, coins nearby fly toward it.
 
 use bevy::prelude::*;
 
 use crate::{
-    GameState, GameSystems, RunScoped, billboard::UnitAppearance, combat::MonsterKilled,
-    configure_game_systems, player::Player,
+    GameState, GameSystems, RunScoped,
+    billboard::UnitAppearance,
+    combat::MonsterKilled,
+    configure_game_systems,
+    player::Player,
+    shop::Purchases,
+    upgrades::{Upgrade, level},
 };
 
 /// Gold each coin is worth.
 pub const COIN_VALUE: u32 = 1;
 pub const COIN_RADIUS: f32 = 0.25;
+/// How far beyond its own size the player character picks up coins.
+pub const PICKUP_REACH: f32 = 0.3;
+/// Each level of the magnet upgrade pulls coins in from this much farther away. Without the
+/// upgrade, there's no magnet.
+pub const MAGNET_RANGE_PER_LEVEL: f32 = 1.5;
+/// How fast pulled coins fly, in world units per second. Faster than the player character
+/// walks, so they catch up.
+pub const MAGNET_PULL_SPEED: f32 = 12.0;
 const COIN_COLOR: Color = Color::srgb(1.0, 0.80, 0.15);
 const COIN_SPRITE: &str = "sprites/coin.png";
 
@@ -44,7 +60,8 @@ impl Plugin for GoldPlugin {
                 Update,
                 (
                     drop_coins.in_set(GameSystems::Spawn),
-                    pick_up_coins
+                    (pull_coins, pick_up_coins)
+                        .chain()
                         .after(GameSystems::Move)
                         .before(GameSystems::Feedback),
                     update_gold_text.after(GameSystems::Feedback),
@@ -88,13 +105,42 @@ pub fn pick_up_coins(
     mut collected: MessageWriter<CoinCollected>,
 ) {
     for (player, collider) in &players {
-        let reach = collider.radius + COIN_RADIUS;
+        let reach = collider.radius + COIN_RADIUS + PICKUP_REACH;
         for (coin, transform) in &coins {
             let distance = (transform.translation - player.translation).with_y(0.0);
             if distance.length_squared() < reach * reach {
                 commands.entity(coin).despawn();
                 gold.0 += COIN_VALUE;
                 collected.write(CoinCollected);
+            }
+        }
+    }
+}
+
+/// How far the magnet pulls coins at `level`.
+pub fn magnet_range(level: u32) -> f32 {
+    level as f32 * MAGNET_RANGE_PER_LEVEL
+}
+
+/// Pulls coins within the magnet's range toward the player character.
+fn pull_coins(
+    time: Res<Time>,
+    purchases: Option<Res<Purchases>>,
+    players: Query<&Transform, (With<Player>, Without<Coin>)>,
+    mut coins: Query<&mut Transform, With<Coin>>,
+) {
+    let range = magnet_range(level(purchases.as_deref(), Upgrade::PlayerMagnet));
+    if range <= 0.0 {
+        return;
+    }
+    let step = MAGNET_PULL_SPEED * time.delta_secs();
+    for player in &players {
+        let target = player.translation.with_y(0.0);
+        for mut coin in &mut coins {
+            let offset = target - coin.translation;
+            let distance = offset.length();
+            if distance < range {
+                coin.translation += offset.normalize_or_zero() * step.min(distance);
             }
         }
     }
@@ -244,5 +290,64 @@ mod tests {
 
         assert_eq!(*app.world().resource::<Gold>(), Gold(0));
         assert!(coins(&mut app).is_empty());
+    }
+
+    fn set_magnet(app: &mut App, level: u32) {
+        let mut purchases = Purchases::default();
+        purchases.set_bought(Upgrade::PlayerMagnet, level);
+        app.insert_resource(purchases);
+    }
+
+    #[test]
+    fn the_player_reaches_a_little_beyond_its_size_for_coins() {
+        let mut app = app();
+        let position = Vec3::new(3.0, 0.0, -2.0);
+        kill_monster_at(&mut app, position);
+
+        // Just out of touch, but within reach.
+        let touching = 0.5 + COIN_RADIUS;
+        spawn_player_at(
+            &mut app,
+            position + Vec3::X * (touching + PICKUP_REACH / 2.0),
+        );
+        app.update();
+
+        assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+    }
+
+    #[test]
+    fn without_the_magnet_coins_stay_put() {
+        let mut app = app();
+        let position = Vec3::new(3.0, 0.0, 0.0);
+        kill_monster_at(&mut app, position);
+        spawn_player_at(&mut app, Vec3::new(1.0, 0.0, 0.0));
+        app.update();
+
+        assert_eq!(coins(&mut app), vec![position]);
+    }
+
+    #[test]
+    fn the_magnet_pulls_coins_in_range_and_leaves_the_rest() {
+        let mut app = app();
+        set_magnet(&mut app, 2);
+        let near = Vec3::new(0.0, 0.0, magnet_range(2) - 0.5);
+        let far = Vec3::new(magnet_range(2) + 0.5, 0.0, 0.0);
+        kill_monster_at(&mut app, near);
+        kill_monster_at(&mut app, far);
+        spawn_player_at(&mut app, Vec3::ZERO);
+
+        for _ in 0..10 {
+            app.update();
+        }
+
+        assert_eq!(coins(&mut app), vec![far]);
+        assert_eq!(*app.world().resource::<Gold>(), Gold(COIN_VALUE));
+    }
+
+    #[test]
+    fn the_magnet_reaches_farther_with_each_level() {
+        assert_eq!(magnet_range(0), 0.0);
+        assert!(magnet_range(2) > magnet_range(1));
+        assert_eq!(magnet_range(3), 3.0 * MAGNET_RANGE_PER_LEVEL);
     }
 }

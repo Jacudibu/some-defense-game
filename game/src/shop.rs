@@ -240,15 +240,18 @@ fn spawn_shop(mut commands: Commands) {
             },
         ))
         .with_children(|shop| {
-            for kind in UnitKind::ALL {
+            // The player character's column first, then one per unit type.
+            let columns = [None].into_iter().chain(UnitKind::ALL.map(Some));
+            for unit in columns {
                 let upgrades = Upgrade::ALL
                     .into_iter()
-                    .filter(|upgrade| upgrade.unit() == kind)
+                    .filter(|upgrade| upgrade.unit() == unit)
                     .map(ShopItem::Upgrade);
                 // Upgrades on top, so the unit buttons stay in one row at the bottom.
-                let items: Vec<ShopItem> = upgrades.chain([ShopItem::Unit(kind)]).collect();
+                let items: Vec<ShopItem> = upgrades.chain(unit.map(ShopItem::Unit)).collect();
+                let name = unit.map_or("Player", UnitKind::name);
                 shop.spawn((
-                    Name::new(format!("{} column", kind.name())),
+                    Name::new(format!("{name} column")),
                     Node {
                         flex_direction: FlexDirection::Column,
                         align_items: AlignItems::Stretch,
@@ -281,7 +284,7 @@ fn spawn_shop(mut commands: Commands) {
 fn button_name(item: ShopItem) -> String {
     match item {
         ShopItem::Unit(kind) => kind.name().to_string(),
-        ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.unit().name(), upgrade.name()),
+        ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.owner_name(), upgrade.name()),
     }
 }
 

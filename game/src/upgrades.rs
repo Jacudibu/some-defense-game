@@ -1,6 +1,8 @@
 //! Upgrades (see `docs/gdd/economy.md`): each one improves one stat of a unit type, for all
 //! units of that type, including ones bought later.
 //!
+//! Most upgrades improve a unit type; some improve the player character.
+//!
 //! An upgrade's level is how often it was bought this run, so the shop's [`Purchases`]
 //! keep track of it, and levels reset with a new run like unit prices do. Unit modules read
 //! the levels with [`level`] and apply them to their own stats.
@@ -16,10 +18,14 @@ pub enum Upgrade {
     ArcherDamage,
     CollectorSpeed,
     CollectorCapacity,
+    PlayerSpeed,
+    PlayerMagnet,
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 6] = [
+    pub const ALL: [Upgrade; 8] = [
+        Upgrade::PlayerSpeed,
+        Upgrade::PlayerMagnet,
         Upgrade::KnightSpeed,
         Upgrade::KnightDamage,
         Upgrade::ArcherFireRate,
@@ -28,22 +34,29 @@ impl Upgrade {
         Upgrade::CollectorCapacity,
     ];
 
-    /// The unit type it improves.
-    pub fn unit(self) -> UnitKind {
+    /// The unit type it improves, or `None` for the player character.
+    pub fn unit(self) -> Option<UnitKind> {
         match self {
-            Upgrade::KnightSpeed | Upgrade::KnightDamage => UnitKind::Knight,
-            Upgrade::ArcherFireRate | Upgrade::ArcherDamage => UnitKind::Archer,
-            Upgrade::CollectorSpeed | Upgrade::CollectorCapacity => UnitKind::Collector,
+            Upgrade::KnightSpeed | Upgrade::KnightDamage => Some(UnitKind::Knight),
+            Upgrade::ArcherFireRate | Upgrade::ArcherDamage => Some(UnitKind::Archer),
+            Upgrade::CollectorSpeed | Upgrade::CollectorCapacity => Some(UnitKind::Collector),
+            Upgrade::PlayerSpeed | Upgrade::PlayerMagnet => None,
         }
+    }
+
+    /// Who it improves, as shown in the shop.
+    pub fn owner_name(self) -> &'static str {
+        self.unit().map_or("Player", UnitKind::name)
     }
 
     /// The stat it improves.
     pub fn name(self) -> &'static str {
         match self {
-            Upgrade::KnightSpeed | Upgrade::CollectorSpeed => "Speed",
+            Upgrade::KnightSpeed | Upgrade::CollectorSpeed | Upgrade::PlayerSpeed => "Speed",
             Upgrade::KnightDamage | Upgrade::ArcherDamage => "Damage",
             Upgrade::ArcherFireRate => "Fire rate",
             Upgrade::CollectorCapacity => "Capacity",
+            Upgrade::PlayerMagnet => "Magnet",
         }
     }
 
@@ -56,6 +69,8 @@ impl Upgrade {
             Upgrade::ArcherDamage => 12,
             Upgrade::CollectorSpeed => 8,
             Upgrade::CollectorCapacity => 10,
+            Upgrade::PlayerSpeed => 8,
+            Upgrade::PlayerMagnet => 10,
         }
     }
 }
