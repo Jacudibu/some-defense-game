@@ -64,6 +64,7 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0025 Castle upgrades and repairs
 - 0027 Archers reload at slightly random speeds
 - 0028 Unit names, ages and an info panel
+- 0029 A tidier unit panel
 
 ### Milestone 3: More units
 

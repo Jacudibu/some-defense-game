@@ -208,13 +208,14 @@ fn describe(
     let (health, damage, collector) = stats.get(unit).ok()?;
     let (player, knight, archer, _, monster) = kinds.get(unit).ok()?;
     let mut lines = vec![
-        format!("{}, {}", identity.name, kind_name(unit, kinds)),
+        identity.name.clone(),
+        kind_name(unit, kinds).to_string(),
         format!("Age: {}", identity.age),
-        match health {
-            Some(health) => format!("HP: {} / {}", health.0, MONSTER_HEALTH),
-            None => "HP: can't be killed".to_string(),
-        },
     ];
+    // Units that can't be killed have no HP to show.
+    if let Some(health) = health {
+        lines.push(format!("HP: {} / {}", health.0, MONSTER_HEALTH));
+    }
 
     let damage = if monster {
         Some(MONSTER_CASTLE_DAMAGE)
@@ -407,8 +408,8 @@ mod tests {
 
         let (text, display) = panel(&mut app);
         assert_eq!(display, Display::Flex);
-        assert!(text.starts_with(&format!("{name}, Knight")), "{text}");
-        assert!(text.contains("HP: can't be killed"), "{text}");
+        assert!(text.starts_with(&format!("{name}\nKnight\n")), "{text}");
+        assert!(!text.contains("HP"), "knights can't be killed: {text}");
         assert!(text.contains(&format!("Damage: {KNIGHT_DAMAGE}")), "{text}");
         assert!(
             text.contains(&format!("Speed: {KNIGHT_SPEED:.1}")),
