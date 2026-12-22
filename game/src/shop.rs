@@ -25,7 +25,7 @@ use crate::{
     configure_game_systems,
     death_knights::death_knight,
     ghosts::ghost,
-    ghouls::{GATE_COUNT, gate_position, ghoul},
+    ghouls::{GATE_COUNT, Leaving, circle_position, gate_position, ghoul},
     random::GameRng,
     skeleton_archers::{Post, SkeletonArcher, free_post, random_skeleton_archer},
     souls::Souls,
@@ -227,7 +227,8 @@ fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Op
         ShopItem::NextTier => tier.0.next().map(|next| next.definition().price),
         // Its button takes the place of the next tier's once there's none left.
         ShopItem::CornerTower
-            if tier.0 < item.required_tier() || purchases.bought(item) >= MAX_CORNER_TOWERS =>
+            if tier.0 < item.required_tier()
+                || standing_towers(tier, Some(purchases)) >= MAX_CORNER_TOWERS =>
         {
             None
         }
@@ -235,10 +236,16 @@ fn current_price(item: ShopItem, purchases: &Purchases, tier: CurrentTier) -> Op
     }
 }
 
+/// How many corner towers the castle has: the ones that come with its tier, and the ones
+/// bought.
+pub fn standing_towers(tier: CurrentTier, purchases: Option<&Purchases>) -> u32 {
+    let bought = purchases.map_or(0, |purchases| purchases.bought(ShopItem::CornerTower));
+    (tier.definition().towers + bought).min(MAX_CORNER_TOWERS)
+}
+
 /// How many archers the castle has room for.
 pub fn archer_spots(tier: CurrentTier, purchases: &Purchases) -> u32 {
-    let corner_towers = purchases.bought(ShopItem::CornerTower);
-    tier.definition().archer_spots + corner_towers * CORNER_TOWER_SPOTS
+    tier.definition().archer_spots + standing_towers(tier, Some(purchases)) * CORNER_TOWER_SPOTS
 }
 
 /// What still has to happen before `item` can be bought at all, or `None` if it's unlocked.
@@ -368,12 +375,10 @@ fn buy(
         };
         match kind {
             UnitKind::Ghoul => {
-                let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(ghoul(gate_position(gate, tier.definition())));
+                commands.spawn((ghoul(circle_position(&mut rng)), Leaving::default()));
             }
             UnitKind::SkeletonArcher => {
-                let corner_towers = purchases.bought(ShopItem::CornerTower);
-                let post = free_post(&posts, corner_towers, tier.definition());
+                let post = free_post(&posts, standing_towers(*tier, Some(&purchases)));
                 posts.push(post);
                 commands.spawn(random_skeleton_archer(&mut rng, post, tier.definition()));
             }
@@ -382,8 +387,7 @@ fn buy(
                 commands.spawn(ghost(gate_position(gate, tier.definition())));
             }
             UnitKind::DeathKnight => {
-                let gate = rng.random_range(0..GATE_COUNT);
-                commands.spawn(death_knight(gate_position(gate, tier.definition())));
+                commands.spawn((death_knight(circle_position(&mut rng)), Leaving::default()));
             }
         }
     }
@@ -1033,7 +1037,7 @@ mod tests {
     }
 
     #[test]
-    fn the_castle_sells_up_to_four_corner_towers() {
+    fn the_castle_sells_corner_towers_until_there_are_four() {
         let visible = |app: &mut App| {
             app.world_mut()
                 .query::<(&ShopButton, &Node)>()
@@ -1056,16 +1060,18 @@ mod tests {
         app.insert_resource(CurrentTier(Tier::Castle));
         app.update();
         assert!(visible(&mut app));
-        for tower in 0..MAX_CORNER_TOWERS {
+        let for_sale = MAX_CORNER_TOWERS - Tier::Castle.definition().towers;
+        for bought in 1..=for_sale {
             request(&mut app, ShopItem::CornerTower);
             app.update();
-            let spots = Tier::Castle.definition().archer_spots + (tower + 1) * CORNER_TOWER_SPOTS;
+            let spots = Tier::Castle.definition().archer_spots
+                + (Tier::Castle.definition().towers + bought) * CORNER_TOWER_SPOTS;
             let (label, _) = button_text(&mut app, UnitKind::SkeletonArcher);
             assert!(label.contains(&format!("0/{spots}")), "{label}");
         }
         assert!(!visible(&mut app));
         request(&mut app, ShopItem::CornerTower);
-        assert_eq!(towers(&app), MAX_CORNER_TOWERS);
+        assert_eq!(towers(&app), for_sale);
 
         // There's room for everyone, and every tower gets its archers.
         for _ in 0..30 {
@@ -1079,7 +1085,7 @@ mod tests {
             .iter(app.world())
             .map(|archer| archer.post)
             .collect();
-        assert_eq!(archers.len(), 17);
+        assert_eq!(archers.len(), 15);
         for tower in 0..MAX_CORNER_TOWERS {
             assert!(archers.contains(&Post::CornerTower(tower)));
         }

@@ -11,7 +11,7 @@ use crate::{
     collision::{Collider, Side},
     combat::{Damage, Kills, KnockbackPower, RecoveryTime},
     configure_game_systems,
-    ghouls::{Roamer, Wander},
+    ghouls::{Leaving, Roamer, Wander},
     monsters::Monster,
     movement::Velocity,
     random::GameRng,
@@ -92,7 +92,10 @@ fn steer_death_knights(
     mut rng: ResMut<GameRng>,
     purchases: Option<Res<Purchases>>,
     tier: Res<CurrentTier>,
-    mut death_knights: Query<(&Transform, &mut Velocity, &mut Wander), With<DeathKnight>>,
+    mut death_knights: Query<
+        (&Transform, &mut Velocity, &mut Wander, Option<&mut Leaving>),
+        With<DeathKnight>,
+    >,
     monsters: Query<&Transform, With<Monster>>,
 ) {
     let speed_up = death_knight_speed_factor(purchases.as_deref());
@@ -101,10 +104,11 @@ fn steer_death_knights(
         speed: DEATH_KNIGHT_SPEED * speed_up,
         wander_speed: DEATH_KNIGHT_WANDER_SPEED * speed_up,
     };
-    for (transform, mut velocity, mut wander) in &mut death_knights {
+    for (transform, mut velocity, mut wander, mut leaving) in &mut death_knights {
         velocity.0 = roamer.steer(
             transform.translation,
             &mut wander,
+            leaving.as_deref_mut(),
             monsters.iter(),
             tier.definition(),
             &mut rng,

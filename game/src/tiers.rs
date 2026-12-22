@@ -27,15 +27,12 @@ pub struct TierDefinition {
     pub wall_height: f32,
     /// Whether friendly units have to walk around it, instead of straight across.
     pub blocks_units: bool,
-    /// Height of its highest platform. Archers stand there, and souls swirl to it.
-    pub top: f32,
-    /// Archers walk on a circle with this radius up there.
-    pub patrol_radius: f32,
-    /// How far away on the ground archers hit monsters, in world units. They see farther from
-    /// higher up.
-    pub archer_range: f32,
-    /// How many archers it has room for.
+    /// How many archers have room around the circle. Corner towers add more.
     pub archer_spots: u32,
+    /// How many corner towers come with it.
+    pub towers: u32,
+    /// How far from the center its corner towers stand.
+    pub tower_distance: f32,
     /// Maximum health, before upgrades.
     pub health: f32,
     /// How many souls it costs to move up to it.
@@ -55,10 +52,9 @@ pub const RITUAL_CIRCLE: TierDefinition = TierDefinition {
     radius: 3.0,
     wall_height: 0.0,
     blocks_units: false,
-    top: 0.0,
-    patrol_radius: 2.0,
-    archer_range: 12.0,
     archer_spots: 0,
+    towers: 0,
+    tower_distance: 0.0,
     health: 20.0,
     price: 0,
     boss: None,
@@ -71,10 +67,9 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     radius: 3.4,
     wall_height: 1.0,
     blocks_units: true,
-    top: 0.0,
-    patrol_radius: 2.4,
-    archer_range: 12.0,
     archer_spots: 3,
+    towers: 0,
+    tower_distance: 0.0,
     health: 30.0,
     price: 60,
     boss: Some(MonsterKind::SlimeKing),
@@ -82,15 +77,15 @@ pub const FORTIFIED_CIRCLE: TierDefinition = TierDefinition {
     view_height: 34.0,
 };
 
+/// A wider fence with a first tower at the back, so it doesn't hide the circle.
 pub const TOWER: TierDefinition = TierDefinition {
     name: "Tower",
-    radius: 3.7,
+    radius: 4.4,
     wall_height: 1.0,
     blocks_units: true,
-    top: 5.0,
-    patrol_radius: 1.1,
-    archer_range: 16.0,
-    archer_spots: 5,
+    archer_spots: 3,
+    towers: 1,
+    tower_distance: 3.8,
     health: 40.0,
     price: 150,
     boss: None,
@@ -98,16 +93,15 @@ pub const TOWER: TierDefinition = TierDefinition {
     view_height: 40.0,
 };
 
-/// Low stone walls around the tower. It's about surviving.
+/// Low stone walls in place of the fence. It's about surviving.
 pub const KEEP: TierDefinition = TierDefinition {
     name: "Keep",
-    radius: 4.1,
+    radius: 4.6,
     wall_height: 1.6,
     blocks_units: true,
-    top: TOWER.top,
-    patrol_radius: TOWER.patrol_radius,
-    archer_range: 16.0,
-    archer_spots: 5,
+    archer_spots: 3,
+    towers: 1,
+    tower_distance: 3.8,
     health: 60.0,
     price: 250,
     boss: None,
@@ -117,13 +111,12 @@ pub const KEEP: TierDefinition = TierDefinition {
 
 pub const CASTLE: TierDefinition = TierDefinition {
     name: "Castle",
-    radius: 5.6,
+    radius: 5.9,
     wall_height: 2.6,
     blocks_units: true,
-    top: TOWER.top,
-    patrol_radius: TOWER.patrol_radius,
-    archer_range: 16.0,
-    archer_spots: 5,
+    archer_spots: 3,
+    towers: 1,
+    tower_distance: 5.1,
     health: 70.0,
     price: 400,
     boss: None,
@@ -167,7 +160,8 @@ impl Tier {
     }
 }
 
-/// The castle has room for this many corner towers, one between each two gates.
+/// The castle has room for this many corner towers, one between each two gates, including
+/// those that come with the tier.
 pub const MAX_CORNER_TOWERS: u32 = 4;
 /// How many archers each corner tower has room for.
 pub const CORNER_TOWER_SPOTS: u32 = 3;
@@ -175,14 +169,12 @@ pub const CORNER_TOWER_SPOTS: u32 = 3;
 pub const CORNER_TOWER_TOP: f32 = 4.0;
 /// Archers on a corner tower walk on a circle with this radius.
 pub const CORNER_TOWER_PATROL_RADIUS: f32 = 0.5;
-/// How far from the center of the castle corner towers stand.
-const CORNER_TOWER_DISTANCE: f32 = 4.85;
-
-/// Where on the ground corner tower number `index` stands. The first two face the camera.
-pub fn corner_tower_position(index: u32) -> Vec3 {
-    let corners = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
+/// Where on the ground corner tower number `index` of the given tier stands. The first two are
+/// at the back, seen from the camera.
+pub fn corner_tower_position(index: u32, tier: &TierDefinition) -> Vec3 {
+    let corners = [(1.0, -1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let (x, z) = corners[index as usize % corners.len()];
-    Vec3::new(x, 0.0, z).normalize() * CORNER_TOWER_DISTANCE
+    Vec3::new(x, 0.0, z).normalize() * tier.tower_distance
 }
 
 /// The tier the castle has right now.
@@ -321,15 +313,8 @@ mod tests {
             assert!(bigger.health > smaller.health);
             assert!(bigger.price > smaller.price);
             assert!(bigger.view_height > smaller.view_height);
-            assert!(bigger.archer_range >= smaller.archer_range);
+            assert!(bigger.towers >= smaller.towers);
             assert!(bigger.archer_spots >= smaller.archer_spots);
-        }
-    }
-
-    #[test]
-    fn archers_stand_inside_every_tier() {
-        for tier in Tier::ALL.map(Tier::definition) {
-            assert!(tier.patrol_radius < tier.radius, "{}", tier.name);
         }
     }
 
@@ -396,12 +381,15 @@ mod tests {
     }
 
     #[test]
-    fn the_keep_stands_around_the_tower() {
-        assert_eq!(Tier::Tower.next(), Some(Tier::Keep));
-        assert_eq!(Tier::Keep.next(), Some(Tier::Castle));
-        // Archers stay where they are.
-        assert_eq!(KEEP.top, TOWER.top);
-        assert_eq!(KEEP.patrol_radius, TOWER.patrol_radius);
-        assert_eq!(KEEP.archer_spots, TOWER.archer_spots);
+    fn towers_stand_inside_the_walls_but_never_in_the_circle() {
+        // Half as wide as a tower.
+        let half = 0.75;
+        for tier in Tier::ALL.map(Tier::definition) {
+            for index in 0..MAX_CORNER_TOWERS * tier.towers.min(1) {
+                let distance = corner_tower_position(index, tier).length();
+                assert!(distance - half > RITUAL_CIRCLE.radius, "{}", tier.name);
+                assert!(distance + half <= tier.radius + 0.2, "{}", tier.name);
+            }
+        }
     }
 }

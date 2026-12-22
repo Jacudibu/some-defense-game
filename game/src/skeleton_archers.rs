@@ -1,7 +1,7 @@
 //! Skeleton archers and their bones (see `docs/gdd/combat.md`).
 //!
-//! Skeleton archers walk around inside the fortified circle, and on top of the tower or the
-//! castle's corner towers once there are some, which gives them more range. Whenever they have a bone ready
+//! Skeleton archers walk around the ritual circle, and climb the corner towers once there are
+//! some, which gives them more range. Whenever they have a bone ready
 //! and a monster is in range, they throw it in an arc, aimed at where the monster
 //! will be when the bone comes down. Bones fly at about the same speed along the ground,
 //! whatever the distance, with a little random variation. Bones only hit what they pass
@@ -23,7 +23,7 @@ use crate::{
     monsters::Monster,
     movement::Velocity,
     random::GameRng,
-    shop::Purchases,
+    shop::{Purchases, standing_towers},
     tiers::{
         CORNER_TOWER_PATROL_RADIUS, CORNER_TOWER_SPOTS, CORNER_TOWER_TOP, CurrentTier,
         TierDefinition, corner_tower_position,
@@ -31,6 +31,12 @@ use crate::{
     upgrades::{Upgrade, level, speed_factor},
 };
 
+/// How far archers throw from the ground, in world units.
+pub const CIRCLE_RANGE: f32 = 12.0;
+/// How far they throw from a corner tower.
+pub const CORNER_TOWER_RANGE: f32 = 16.0;
+/// Archers on the ground walk on a circle with this radius.
+pub const CIRCLE_PATROL_RADIUS: f32 = 2.4;
 /// Average time between two throws of the same skeleton archer.
 pub const SKELETON_ARCHER_FIRE_INTERVAL: Duration = Duration::from_millis(1200);
 /// Each reload takes the average time times a random factor between 1 minus and 1 plus
@@ -91,37 +97,44 @@ pub struct SkeletonArcher {
 /// Where a skeleton archer stands guard.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Post {
-    /// In the middle of the castle: inside the fortified circle, or on top of the tower.
+    /// On the ground, around the ritual circle.
     #[default]
-    Center,
+    Circle,
     /// On top of the corner tower with this number.
     CornerTower(u32),
 }
 
 impl Post {
+    /// How far away on the ground archers hit monsters from here, in world units. They see
+    /// farther from higher up.
+    pub fn range(self) -> f32 {
+        match self {
+            Post::Circle => CIRCLE_RANGE,
+            Post::CornerTower(_) => CORNER_TOWER_RANGE,
+        }
+    }
+
     /// The middle of the circle archers walk on, and its radius.
     fn patrol(self, tier: &TierDefinition) -> (Vec3, f32) {
         match self {
-            Post::Center => (Vec3::Y * tier.top, tier.patrol_radius),
+            Post::Circle => (Vec3::ZERO, CIRCLE_PATROL_RADIUS),
             Post::CornerTower(index) => (
-                corner_tower_position(index) + Vec3::Y * CORNER_TOWER_TOP,
+                corner_tower_position(index, tier) + Vec3::Y * CORNER_TOWER_TOP,
                 CORNER_TOWER_PATROL_RADIUS,
             ),
         }
     }
 }
 
-/// The post with the fewest archers that still has room, when archers stand at the posts in
-/// `taken` and there are `corner_towers`. If everything is full, it's the center.
-pub fn free_post(taken: &[Post], corner_towers: u32, tier: &TierDefinition) -> Post {
+/// The corner tower with the fewest archers that still has room, or the circle if there's
+/// none. Archers stand at the posts in `taken`, and there are `towers` corner towers.
+pub fn free_post(taken: &[Post], towers: u32) -> Post {
     let archers = |post: Post| taken.iter().filter(|taken| **taken == post).count() as u32;
-    let center = (Post::Center, tier.archer_spots);
-    let corners = (0..corner_towers).map(|index| (Post::CornerTower(index), CORNER_TOWER_SPOTS));
-    std::iter::once(center)
-        .chain(corners)
-        .filter(|(post, spots)| archers(*post) < *spots)
-        .min_by_key(|(post, _)| archers(*post))
-        .map_or(Post::Center, |(post, _)| post)
+    (0..towers)
+        .map(Post::CornerTower)
+        .filter(|post| archers(*post) < CORNER_TOWER_SPOTS)
+        .min_by_key(|post| archers(*post))
+        .unwrap_or(Post::Circle)
 }
 
 /// Counts down until a skeleton archer can throw again.
@@ -155,10 +168,10 @@ pub fn wall_position(angle: f32, post: Post, tier: &TierDefinition) -> Vec3 {
     center + Vec3::new(angle.cos(), 0.0, angle.sin()) * radius
 }
 
-/// Everything a skeleton archer in the center of the castle needs, standing at `angle`,
+/// Everything a skeleton archer at the ritual circle needs, standing at `angle`,
 /// walking in `direction` (1 or -1).
 pub fn skeleton_archer(angle: f32, direction: f32, tier: &TierDefinition) -> impl Bundle + use<> {
-    skeleton_archer_at(Post::Center, angle, direction, tier)
+    skeleton_archer_at(Post::Circle, angle, direction, tier)
 }
 
 /// Like [`skeleton_archer`], but at any post.
@@ -246,7 +259,9 @@ impl Plugin for SkeletonArchersPlugin {
         app.add_systems(
             Update,
             (
-                (patrol, throw_bones).chain().in_set(GameSystems::Spawn),
+                (climb_towers, patrol, throw_bones)
+                    .chain()
+                    .in_set(GameSystems::Spawn),
                 // Gravity is applied in two halves around the movement step, so that bones
                 // follow their arc exactly, whatever the frame rate.
                 apply_half_gravity.in_set(GameSystems::Steer),
@@ -259,6 +274,27 @@ impl Plugin for SkeletonArchersPlugin {
         )
         .init_resource::<LandedBones>()
         .add_systems(OnEnter(GameState::Playing), forget_landed_bones);
+    }
+}
+
+/// Archers on the ground climb corner towers as soon as there's room, such as on a new one.
+fn climb_towers(
+    mut archers: Query<&mut SkeletonArcher>,
+    tier: Res<CurrentTier>,
+    purchases: Option<Res<Purchases>>,
+) {
+    let towers = standing_towers(*tier, purchases.as_deref());
+    let mut taken: Vec<Post> = archers.iter().map(|archer| archer.post).collect();
+    for mut archer in &mut archers {
+        if archer.post != Post::Circle {
+            continue;
+        }
+        let post = free_post(&taken, towers);
+        if post == Post::Circle {
+            return;
+        }
+        archer.post = post;
+        taken.push(post);
     }
 }
 
@@ -293,18 +329,17 @@ pub fn bone_damage(purchases: Option<&Purchases>) -> f32 {
 fn throw_bones(
     mut commands: Commands,
     time: Res<Time>,
-    mut skeleton_archers: Query<(Entity, &Transform, &mut Reload), With<SkeletonArcher>>,
+    mut skeleton_archers: Query<(Entity, &Transform, &mut Reload, &SkeletonArcher)>,
     monsters: Query<(&Transform, Option<&Velocity>, Option<&Collider>), With<Monster>>,
     purchases: Option<Res<Purchases>>,
     mut rng: ResMut<GameRng>,
-    tier: Res<CurrentTier>,
 ) {
-    let range = tier.definition().archer_range;
     let purchases = purchases.as_deref();
     // A higher fire rate makes the next bone ready faster.
     let fire_rate = skeleton_archer_fire_rate_factor(purchases);
     let damage = bone_damage(purchases);
-    for (thrower, transform, mut reload) in &mut skeleton_archers {
+    for (thrower, transform, mut reload, archer) in &mut skeleton_archers {
+        let range = archer.post.range();
         if !reload.0.tick(time.delta().mul_f32(fire_rate)).is_finished() {
             continue;
         }
@@ -469,8 +504,10 @@ mod tests {
     }
 
     #[test]
-    fn skeleton_archers_walk_along_the_top_of_the_wall() {
+    fn skeleton_archers_walk_around_the_circle() {
         let mut app = app();
+        // Without a tower to climb.
+        app.insert_resource(StartingTier(Tier::FortifiedCircle));
         let skeleton_archer = app
             .world_mut()
             .spawn(skeleton_archer(0.0, 1.0, &CASTLE))
@@ -483,8 +520,8 @@ mod tests {
             .get::<Transform>(skeleton_archer)
             .unwrap()
             .translation;
-        assert!((position.with_y(0.0).length() - CASTLE.patrol_radius).abs() < 1e-4);
-        assert_eq!(position.y, CASTLE.top);
+        assert!((position.with_y(0.0).length() - CIRCLE_PATROL_RADIUS).abs() < 1e-4);
+        assert_eq!(position.y, 0.0);
         assert!(position.z > 0.5, "walked counterclockwise: {position}");
     }
 
@@ -608,7 +645,7 @@ mod tests {
         app.world_mut().get_mut::<Velocity>(monster).unwrap().0 = Vec3::new(0.0, 0.0, 1.5);
 
         // The slowest bone's flight to the edge of the range, and a little more.
-        let longest = CASTLE.archer_range / (BONE_SPEED * (1.0 - BONE_SPEED_VARIATION));
+        let longest = CORNER_TOWER_RANGE / (BONE_SPEED * (1.0 - BONE_SPEED_VARIATION));
         run_for(&mut app, Duration::from_secs_f32(longest + 0.2));
 
         let health = app.world().get::<Health>(monster).unwrap().0;
@@ -1022,7 +1059,7 @@ mod tests {
     fn archers_behind_the_fence_hit_near_and_far_monsters() {
         let fence = &crate::tiers::FORTIFIED_CIRCLE;
         let nearest = fence.radius + GREEN_SLIME.radius;
-        let farthest = fence.patrol_radius + fence.archer_range - 0.5;
+        let farthest = CIRCLE_PATROL_RADIUS + CIRCLE_RANGE - 0.5;
         for distance in [nearest, 6.0, 9.0, farthest] {
             let mut app = app();
             app.insert_resource(StartingTier(Tier::FortifiedCircle))
@@ -1038,34 +1075,57 @@ mod tests {
     }
 
     #[test]
-    fn the_tower_gives_archers_more_range() {
-        for (tier, throws) in [(Tier::FortifiedCircle, false), (Tier::Tower, true)] {
+    fn corner_towers_give_archers_more_range() {
+        for (post, throws) in [(Post::Circle, false), (Post::CornerTower(0), true)] {
             let mut app = app();
-            app.insert_resource(StartingTier(tier));
-            let definition = tier.definition();
-            app.world_mut().spawn(skeleton_archer(0.0, 0.0, definition));
-            let distance = definition.patrol_radius + 14.0;
-            spawn_monster(&mut app, Vec3::X * distance);
+            let archer = skeleton_archer_at(post, 0.0, 0.0, &CASTLE);
+            let start = wall_position(0.0, post, &CASTLE).with_y(0.0);
+            app.world_mut().spawn(archer);
+            // A second tower's worth of archers keeps the one on the ground there.
+            for _ in 0..CORNER_TOWER_SPOTS {
+                let far_away = skeleton_archer_at(Post::CornerTower(0), 0.0, 0.0, &CASTLE);
+                app.world_mut().spawn(far_away).remove::<Reload>();
+            }
+            spawn_monster(&mut app, start + Vec3::X * 14.0);
             app.update();
-            assert_eq!(!bones(&mut app).is_empty(), throws, "{tier:?}");
+            assert_eq!(!bones(&mut app).is_empty(), throws, "{post:?}");
         }
     }
 
     #[test]
-    fn archers_spread_out_over_all_towers_until_everything_is_full() {
+    fn archers_fill_all_towers_evenly_before_they_stay_on_the_ground() {
         let mut taken = Vec::new();
-        let spots = CASTLE.archer_spots + 2 * CORNER_TOWER_SPOTS;
-        for _ in 0..spots {
-            taken.push(free_post(&taken, 2, &CASTLE));
+        for _ in 0..2 * CORNER_TOWER_SPOTS {
+            taken.push(free_post(&taken, 2));
         }
-        assert_eq!(
-            taken[..3],
-            [Post::Center, Post::CornerTower(0), Post::CornerTower(1)]
-        );
+        assert_eq!(taken[..2], [Post::CornerTower(0), Post::CornerTower(1)]);
         let count = |post| taken.iter().filter(|taken| **taken == post).count() as u32;
-        assert_eq!(count(Post::Center), CASTLE.archer_spots);
         assert_eq!(count(Post::CornerTower(0)), CORNER_TOWER_SPOTS);
         assert_eq!(count(Post::CornerTower(1)), CORNER_TOWER_SPOTS);
+        assert_eq!(free_post(&taken, 2), Post::Circle);
+    }
+
+    #[test]
+    fn archers_climb_the_first_tower_when_its_built() {
+        let mut app = app();
+        app.insert_resource(StartingTier(Tier::FortifiedCircle));
+        for _ in 0..4 {
+            let archer = skeleton_archer(0.0, 1.0, &crate::tiers::FORTIFIED_CIRCLE);
+            app.world_mut().spawn(archer);
+        }
+        let on_the_ground = |app: &mut App| {
+            app.world_mut()
+                .query::<&SkeletonArcher>()
+                .iter(app.world())
+                .filter(|archer| archer.post == Post::Circle)
+                .count()
+        };
+        app.update();
+        assert_eq!(on_the_ground(&mut app), 4);
+
+        app.insert_resource(CurrentTier(Tier::Tower));
+        app.update();
+        assert_eq!(on_the_ground(&mut app), 1, "the tower has room for three");
     }
 
     #[test]
@@ -1077,7 +1137,9 @@ mod tests {
 
         let position = app.world().get::<Transform>(archer).unwrap().translation;
         assert_eq!(position.y, CORNER_TOWER_TOP);
-        let from_tower = position.with_y(0.0).distance(corner_tower_position(3));
+        let from_tower = position
+            .with_y(0.0)
+            .distance(corner_tower_position(3, &CASTLE));
         assert!((from_tower - CORNER_TOWER_PATROL_RADIUS).abs() < 1e-4);
     }
 }

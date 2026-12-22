@@ -11,7 +11,6 @@ use crate::{
     billboard::Billboard,
     castle::MONSTER_CASTLE_DAMAGE,
     combat::{Damage, Health, Kills},
-    configure_game_systems,
     death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
     ghosts::{Ghost, ghost_speed},
     ghouls::{GHOUL_SPEED, Ghoul, ghoul_speed_factor},
@@ -26,7 +25,6 @@ use crate::{
         SKELETON_ARCHER_FIRE_INTERVAL, SKELETON_ARCHER_PATROL_SPEED, SkeletonArcher,
     },
     skeleton_archers::{bone_damage, skeleton_archer_fire_rate_factor},
-    tiers::CurrentTier,
 };
 
 /// How close the mouse has to be to a unit, as a fraction of the view height.
@@ -54,8 +52,6 @@ pub struct UnitInfoPlugin;
 
 impl Plugin for UnitInfoPlugin {
     fn build(&self, app: &mut App) {
-        // The panel shows stats that depend on the castle's tier.
-        configure_game_systems(app);
         if !app.is_plugin_added::<RandomPlugin>() {
             app.add_plugins(RandomPlugin);
         }
@@ -202,7 +198,6 @@ pub fn kind_name(entity: Entity, kinds: &UnitKinds) -> &'static str {
 fn describe(
     unit: Entity,
     purchases: Option<&Purchases>,
-    tier: CurrentTier,
     identities: &Query<&Identity>,
     kinds: &UnitKinds,
     stats: &Query<(
@@ -211,10 +206,11 @@ fn describe(
         Option<&Ghost>,
         Option<&MonsterKind>,
         Option<&Kills>,
+        Option<&SkeletonArcher>,
     )>,
 ) -> Option<String> {
     let identity = identities.get(unit).ok()?;
-    let (health, damage, ghost, monster_kind, kills) = stats.get(unit).ok()?;
+    let (health, damage, ghost, monster_kind, kills, archer) = stats.get(unit).ok()?;
     let definition = monster_kind.map(|kind| kind.definition());
     let (player, ghoul, skeleton_archer, _, monster, death_knight) = kinds.get(unit).ok()?;
     let mut lines = vec![
@@ -259,11 +255,11 @@ fn describe(
     };
     lines.push(format!("Speed: {speed:.1}"));
 
-    if skeleton_archer {
+    if let Some(archer) = archer {
         let shots_per_second = skeleton_archer_fire_rate_factor(purchases)
             / SKELETON_ARCHER_FIRE_INTERVAL.as_secs_f32();
         lines.push(format!("Fire rate: {shots_per_second:.2} per second"));
-        lines.push(format!("Range: {}", tier.definition().archer_range));
+        lines.push(format!("Range: {}", archer.post.range()));
     }
     if let Some(definition) = definition {
         lines.push(format!("Drops: {} souls", definition.souls));
@@ -285,7 +281,6 @@ fn describe(
 fn show_hovered_unit(
     hovered: Res<HoveredUnit>,
     purchases: Option<Res<Purchases>>,
-    tier: Res<CurrentTier>,
     identities: Query<&Identity>,
     kinds: UnitKinds,
     stats: Query<(
@@ -294,19 +289,13 @@ fn show_hovered_unit(
         Option<&Ghost>,
         Option<&MonsterKind>,
         Option<&Kills>,
+        Option<&SkeletonArcher>,
     )>,
     mut panels: Query<(&mut Text, &mut Node), With<UnitInfoPanel>>,
 ) {
-    let description = hovered.0.and_then(|unit| {
-        describe(
-            unit,
-            purchases.as_deref(),
-            *tier,
-            &identities,
-            &kinds,
-            &stats,
-        )
-    });
+    let description = hovered
+        .0
+        .and_then(|unit| describe(unit, purchases.as_deref(), &identities, &kinds, &stats));
     for (mut text, mut node) in &mut panels {
         match &description {
             Some(description) => {

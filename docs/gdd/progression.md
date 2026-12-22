@@ -15,14 +15,14 @@ The castle starts as a **ritual circle** and is fortified step by step. Nobody k
 |---|---|---|---|---|
 | Ritual circle | Chalk, candles, a few skulls | Ghouls, ghosts | Slimes, beasts | Slime King |
 | Fortified circle | Bone palisade, standing stones | Skeleton archers, zombie squads | Villagers, stray dogs, maybe goblins | Angry mayor |
-| Tower | A crooked tower in the middle | More range for archers | Militia, adventurers, priests | A named hero |
-| Keep | Low stone walls around the tower | Thorns, more health | Open | None |
+| Tower | A wider fence with a tower at the back | More range for archers | Militia, adventurers, priests | A named hero |
+| Keep | Low stone walls instead of the fence | Thorns, more health | Open | None |
 | Castle | High walls, gates, up to four corner towers | Death knights, room for more archers | Paladins, a royal army | The King |
 | Dark citadel | Spires and green fire | The big stuff | Giants, and whatever else is left | Open |
 
-Each tier **keeps what the last one built**, so the first crooked tower still stands in the middle of the castle. Not every tier makes archers stronger, and not every tier needs a boss: the smaller steps only cost souls.
+Each tier **keeps what the last one built**, and **nothing ever obstructs the ritual circle** in the middle. New ghouls and death knights rise from it, and once there are walls, they leave through the gate closest to the nearest attacker. Not every tier makes archers stronger, and not every tier needs a boss: the smaller steps only cost souls.
 
-Once the castle stands, the player can add **corner towers**, up to four, one at a time. Each one has room for more archers.
+Once the castle stands, the player can add **corner towers**, one at a time, until there are four with the one from the tower tier. Each one has room for more archers.
 
 Until there are assets, each tier is built from simple shapes. Every tier stays round, because collisions only support cylinders (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
 

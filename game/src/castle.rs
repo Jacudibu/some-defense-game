@@ -25,6 +25,7 @@ use crate::{
         souls_dropped,
     },
     configure_game_systems,
+    ghouls::Leaving,
     monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
@@ -380,9 +381,12 @@ pub fn direction_around_castle(from: Vec3, to: Vec3, radius: f32, tier: &TierDef
 ///
 /// Only the part of their movement that points into the castle is undone, so a unit
 /// walking into the wall at an angle slides along it. Units above the castle, and
-/// projectiles, aren't affected.
+/// projectiles, aren't affected, and neither are new units that are still [`Leaving`].
 fn keep_friendly_units_outside(
-    mut units: Query<(&mut Transform, &Collider, &Side), (Without<Castle>, Without<Projectile>)>,
+    mut units: Query<
+        (&mut Transform, &Collider, &Side),
+        (Without<Castle>, Without<Projectile>, Without<Leaving>),
+    >,
     castles: Query<&Transform, With<Castle>>,
     tier: Res<CurrentTier>,
 ) {
@@ -877,8 +881,8 @@ mod tests {
             .unwrap()
             .translation = Vec3::new(1.0, 0.0, CASTLE_RADIUS + 3.0);
 
-        // Walking north for 3 seconds would cross the castle if it weren't there.
-        hold(&mut app, KeyCode::KeyW, 150);
+        // Walking north for 4 seconds would cross the castle if it weren't there.
+        hold(&mut app, KeyCode::KeyW, 200);
 
         let position = app.world().get::<Transform>(player).unwrap().translation;
         assert!(position.z < 0.0, "got around the castle: {position}");

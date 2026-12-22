@@ -1,5 +1,6 @@
-//! Ghouls (see `docs/gdd/vision.md`): they come out of a castle gate, wander around the
-//! castle, and charge any monster that comes close.
+//! Ghouls (see `docs/gdd/vision.md`): they rise in the middle of the ritual circle,
+//! wander around the castle, and charge any monster that comes close. Once there are walls,
+//! new ones leave through the gate closest to the nearest monster.
 
 use std::time::Duration;
 
@@ -44,6 +45,8 @@ pub const WANDER_MAX_DISTANCE: f32 = 16.0;
 /// How many gates the castle has. They're spread evenly around the castle, starting at
 /// the one facing the camera.
 pub const GATE_COUNT: usize = 4;
+/// How far from the center of the circle new units rise at most.
+const CIRCLE_SPREAD: f32 = 0.8;
 const GHOUL_COLOR: Color = Color::srgb(0.25, 0.45, 0.95);
 /// How close a wandering unit has to get to its destination before it picks a new one.
 const ARRIVAL_DISTANCE: f32 = 0.5;
@@ -58,6 +61,26 @@ pub struct Ghoul;
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Wander(pub Option<Vec3>);
 
+/// A new unit that's still inside the walls, on its way out. Walls don't stop it until then.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Leaving {
+    /// The gate it picked, once it has.
+    pub gate: Option<usize>,
+}
+
+/// Where a new unit rises: somewhere in the middle of the ritual circle.
+pub fn circle_position(rng: &mut GameRng) -> Vec3 {
+    let angle = rng.random_range(0.0..std::f32::consts::TAU);
+    Vec3::new(angle.sin(), 0.0, angle.cos()) * rng.random_range(0.0..CIRCLE_SPREAD)
+}
+
+/// The direction gate number `index` is in, as a unit vector. Indices wrap around.
+fn gate_direction(index: usize) -> Vec3 {
+    let angle = (index % GATE_COUNT) as f32 / GATE_COUNT as f32 * std::f32::consts::TAU;
+    // Angle 0 is the gate facing the camera, which looks toward -Z.
+    Vec3::new(angle.sin(), 0.0, angle.cos())
+}
+
 /// How a kind of unit roams around the castle, with its current speeds.
 #[derive(Debug, Clone, Copy)]
 pub struct Roamer {
@@ -68,12 +91,13 @@ pub struct Roamer {
 }
 
 impl Roamer {
-    /// The velocity of a unit at `position`: toward the nearest monster in sight, or
-    /// wandering if there's none.
+    /// The velocity of a unit at `position`: out through a gate while it's `leaving`, or else
+    /// toward the nearest monster in sight, or wandering if there's none.
     pub fn steer<'a>(
         &self,
         position: Vec3,
         wander: &mut Wander,
+        leaving: Option<&mut Leaving>,
         monsters: impl Iterator<Item = &'a Transform>,
         tier: &TierDefinition,
         rng: &mut GameRng,
@@ -81,13 +105,30 @@ impl Roamer {
         let position = position.with_y(0.0);
         let nearest = monsters
             .map(|monster| monster.translation.with_y(0.0))
-            .filter(|monster| monster.distance_squared(position) < SIGHT * SIGHT)
             .min_by(|a, b| {
                 a.distance_squared(position)
                     .total_cmp(&b.distance_squared(position))
             });
 
-        if let Some(monster) = nearest {
+        if let Some(leaving) = leaving
+            && tier.blocks_units
+        {
+            let gate = *leaving.gate.get_or_insert_with(|| match nearest {
+                Some(monster) => (0..GATE_COUNT)
+                    .max_by(|a, b| {
+                        let toward = |gate: &usize| gate_direction(*gate).dot(monster);
+                        toward(a).total_cmp(&toward(b))
+                    })
+                    .unwrap_or(0),
+                None => rng.random_range(0..GATE_COUNT),
+            });
+            // Aim a little beyond the gate, to get all the way through.
+            let outside = gate_direction(gate) * (tier.radius + self.radius + 1.0);
+            return (outside - position).normalize_or_zero() * self.speed;
+        }
+
+        let in_sight = nearest.filter(|monster| monster.distance_squared(position) < SIGHT * SIGHT);
+        if let Some(monster) = in_sight {
             // Charging resets wandering, so the unit picks a fresh spot nearby afterwards.
             wander.0 = None;
             return direction_around_castle(position, monster, self.radius, tier) * self.speed;
@@ -111,9 +152,7 @@ impl Roamer {
 /// Where gate number `index` is: just outside the wall of the given tier. Indices
 /// wrap around.
 pub fn gate_position(index: usize, tier: &TierDefinition) -> Vec3 {
-    let angle = (index % GATE_COUNT) as f32 / GATE_COUNT as f32 * std::f32::consts::TAU;
-    // Angle 0 is the gate facing the camera, which looks toward -Z.
-    Vec3::new(angle.sin(), 0.0, angle.cos()) * (tier.radius + GHOUL_RADIUS + 0.2)
+    gate_direction(index) * (tier.radius + GHOUL_RADIUS + 0.2)
 }
 
 /// Everything a ghoul needs, standing at `position`.
@@ -150,8 +189,28 @@ impl Plugin for GhoulsPlugin {
         configure_game_systems(app);
         app.add_systems(
             Update,
-            (steer_ghouls, upgrade_ghoul_damage).in_set(GameSystems::Steer),
+            (
+                (steer_ghouls, upgrade_ghoul_damage).in_set(GameSystems::Steer),
+                finish_leaving
+                    .after(GameSystems::Move)
+                    .before(GameSystems::DetectCollisions),
+            ),
         );
+    }
+}
+
+/// New units are done leaving once they're outside the walls, or right away without walls.
+fn finish_leaving(
+    mut commands: Commands,
+    tier: Res<CurrentTier>,
+    units: Query<(Entity, &Transform, &Collider), With<Leaving>>,
+) {
+    let tier = tier.definition();
+    for (unit, transform, collider) in &units {
+        let distance = transform.translation.with_y(0.0).length();
+        if !tier.blocks_units || distance >= tier.radius + collider.radius {
+            commands.entity(unit).remove::<Leaving>();
+        }
     }
 }
 
@@ -165,7 +224,7 @@ fn steer_ghouls(
     mut rng: ResMut<GameRng>,
     purchases: Option<Res<Purchases>>,
     tier: Res<CurrentTier>,
-    mut ghouls: Query<(&Transform, &mut Velocity, &mut Wander), With<Ghoul>>,
+    mut ghouls: Query<(&Transform, &mut Velocity, &mut Wander, Option<&mut Leaving>), With<Ghoul>>,
     monsters: Query<&Transform, With<Monster>>,
 ) {
     let speed_up = ghoul_speed_factor(purchases.as_deref());
@@ -174,10 +233,11 @@ fn steer_ghouls(
         speed: GHOUL_SPEED * speed_up,
         wander_speed: GHOUL_WANDER_SPEED * speed_up,
     };
-    for (transform, mut velocity, mut wander) in &mut ghouls {
+    for (transform, mut velocity, mut wander, mut leaving) in &mut ghouls {
         velocity.0 = roamer.steer(
             transform.translation,
             &mut wander,
+            leaving.as_deref_mut(),
             monsters.iter(),
             tier.definition(),
             &mut rng,
@@ -411,8 +471,8 @@ mod tests {
     fn a_ghoul_fights_monsters_it_reaches() {
         let mut app = app();
         app.add_plugins((CollisionPlugin, CombatPlugin));
-        app.world_mut().spawn(ghoul(Vec3::new(6.0, 0.0, 0.0)));
-        let monster = spawn_monster(&mut app, Vec3::new(9.0, 0.0, 0.0));
+        app.world_mut().spawn(ghoul(Vec3::new(7.0, 0.0, 0.0)));
+        let monster = spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
 
         for _ in 0..40 {
             app.update();
@@ -469,5 +529,71 @@ mod tests {
             let damage = app.world().get::<Damage>(ghoul).unwrap().0;
             assert_eq!(damage, GHOUL_DAMAGE + 3.0 * GHOUL_DAMAGE_PER_LEVEL);
         }
+    }
+
+    /// Lets a new ghoul out of the circle, and returns where it was right after it left.
+    fn leave(app: &mut App) -> Vec3 {
+        app.add_plugins(crate::castle::CastlePlugin);
+        let ghoul = (ghoul(Vec3::new(0.3, 0.0, -0.4)), Leaving::default());
+        let ghoul = app.world_mut().spawn(ghoul).id();
+        for _ in 0..200 {
+            app.update();
+            if app.world().get::<Leaving>(ghoul).is_none() {
+                return position(app, ghoul);
+            }
+        }
+        panic!("it never got out");
+    }
+
+    fn app_with_assets() -> App {
+        let mut app = app();
+        app.add_plugins(AssetPlugin::default())
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>();
+        app
+    }
+
+    #[test]
+    fn new_ghouls_leave_through_the_gate_closest_to_the_nearest_monster() {
+        for (near, far, gate) in [
+            (Vec3::new(3.0, 0.0, 18.0), Vec3::X * 30.0, 0),
+            (Vec3::new(20.0, 0.0, 5.0), Vec3::Z * 30.0, 1),
+            (Vec3::new(-6.0, 0.0, -20.0), Vec3::X * 30.0, 2),
+            (Vec3::new(-20.0, 0.0, 8.0), Vec3::X * 30.0, 3),
+        ] {
+            let mut app = app_with_assets();
+            spawn_monster(&mut app, far);
+            spawn_monster(&mut app, near);
+            let left_at = leave(&mut app);
+            let gate = gate_position(gate, &CASTLE);
+            assert!(left_at.distance(gate) < 0.6, "{left_at} isn't at {gate}");
+        }
+    }
+
+    #[test]
+    fn new_ghouls_leave_through_any_gate_without_monsters() {
+        let left_at = leave(&mut app_with_assets());
+        let closest = (0..GATE_COUNT)
+            .map(|gate| gate_position(gate, &CASTLE).distance(left_at))
+            .fold(f32::MAX, f32::min);
+        assert!(closest < 0.6, "{left_at}");
+    }
+
+    #[test]
+    fn new_ghouls_walk_straight_out_of_the_open_circle() {
+        let mut app = app();
+        app.insert_resource(StartingTier(Tier::RitualCircle));
+        let ghoul = (ghoul(Vec3::ZERO), Leaving::default());
+        let ghoul = app.world_mut().spawn(ghoul).id();
+        let monster = Vec3::new(5.0, 0.0, 5.0);
+        spawn_monster(&mut app, monster);
+        for _ in 0..5 {
+            app.update();
+        }
+        let direction = position(&app, ghoul).normalize();
+        assert!(
+            direction.abs_diff_eq(monster.normalize(), 1e-3),
+            "{direction}"
+        );
     }
 }
