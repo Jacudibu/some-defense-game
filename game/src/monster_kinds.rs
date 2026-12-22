@@ -92,7 +92,7 @@ pub const THE_SLIME_KING: MonsterDefinition = MonsterDefinition {
     knockback_taken: 0.25,
     radius: 1.7,
     height: 4.5,
-    first_wave: 10,
+    first_wave: 8,
     debut_title: "It Turns Out They Have a King",
     boss: true,
     ..GREEN_SLIME

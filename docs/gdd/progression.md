@@ -78,4 +78,5 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 - [ ] Does the dark lord grow with the zoom, so the character stays visible?
 - [ ] How do sprites and the unit panel stay readable when zoomed far out?
 - [ ] What does infamy unlock?
+- [ ] Which tiers go between the fortified circle, the tower and the castle? Each step changes a lot at once, both in looks and in what it brings, so smaller steps in between would help.
 - [ ] Is the early game fun without a ranged unit? Archers come with the fortified circle, after the Slime King.
