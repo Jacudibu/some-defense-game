@@ -33,6 +33,8 @@ pub struct MonsterDefinition {
     pub radius: f32,
     /// Height, in world units. The sprite is drawn this tall.
     pub height: f32,
+    /// The share of the sprite's height that isn't empty space at its top.
+    pub filled_height: f32,
     /// How wide the sprite is drawn, in world units.
     pub width: f32,
     /// About half as wide as its body, which can be narrower than the sprite.
@@ -68,6 +70,8 @@ pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
     knockback_taken: 1.0,
     radius: SLIME_RADIUS,
     height: SLIME_HEIGHT,
+    // 12 of 16 pixels.
+    filled_height: 0.75,
     width: SLIME_HEIGHT,
     shadow_radius: SLIME_HEIGHT / 2.0,
     annoyed_by: Tier::RitualCircle,
@@ -131,6 +135,8 @@ pub const VILLAGER: MonsterDefinition = MonsterDefinition {
     knockback_taken: 0.7,
     radius: 0.4,
     height: 1.7,
+    // 15 of 16 pixels.
+    filled_height: 0.94,
     width: 1.7,
     shadow_radius: 0.4,
     annoyed_by: Tier::FortifiedCircle,
@@ -153,6 +159,7 @@ pub const STRAY_DOG: MonsterDefinition = MonsterDefinition {
     knockback_taken: 1.0,
     radius: 0.4,
     height: 0.8,
+    filled_height: 1.0,
     width: 1.2,
     shadow_radius: 0.6,
     annoyed_by: Tier::FortifiedCircle,

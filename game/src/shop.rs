@@ -1086,7 +1086,7 @@ mod tests {
             .iter(app.world())
             .map(|archer| archer.post)
             .collect();
-        assert_eq!(archers.len(), 17);
+        assert_eq!(archers.len(), 13);
         for tower in 0..MAX_CORNER_TOWERS {
             assert!(archers.contains(&Post::CornerTower(tower)));
         }

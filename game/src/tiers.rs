@@ -132,7 +132,7 @@ impl Tier {
 /// The castle has room for this many corner towers, one between each two gates.
 pub const MAX_CORNER_TOWERS: u32 = 4;
 /// How many archers each corner tower has room for.
-pub const CORNER_TOWER_SPOTS: u32 = 3;
+pub const CORNER_TOWER_SPOTS: u32 = 2;
 /// How high archers on a corner tower stand.
 pub const CORNER_TOWER_TOP: f32 = 4.0;
 /// Archers on a corner tower walk on a circle with this radius.

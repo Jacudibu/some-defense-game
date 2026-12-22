@@ -1100,7 +1100,7 @@ mod tests {
     fn archers_climb_the_first_tower_when_its_built() {
         let mut app = app();
         app.insert_resource(StartingTier(Tier::FortifiedCircle));
-        for _ in 0..4 {
+        for _ in 0..CORNER_TOWER_SPOTS + 1 {
             let archer = skeleton_archer(0.0, 1.0);
             app.world_mut().spawn(archer);
         }
@@ -1112,13 +1112,13 @@ mod tests {
                 .count()
         };
         app.update();
-        assert_eq!(on_the_ground(&mut app), 4);
+        assert_eq!(on_the_ground(&mut app), CORNER_TOWER_SPOTS as usize + 1);
 
         let mut purchases = Purchases::default();
         purchases.set_bought(crate::shop::ShopItem::CornerTower, 1);
         app.insert_resource(purchases);
         app.update();
-        assert_eq!(on_the_ground(&mut app), 1, "the tower has room for three");
+        assert_eq!(on_the_ground(&mut app), 1, "there's no room for the last");
     }
 
     #[test]

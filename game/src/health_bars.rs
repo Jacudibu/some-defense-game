@@ -9,13 +9,12 @@ use bevy::prelude::*;
 use crate::{
     billboard::UnitAppearance,
     combat::{Health, MaxHealth},
+    monster_kinds::MonsterKind,
     scene::MainCamera,
 };
 
-/// How far above the top of a unit's sprite its bar floats, in world units.
+/// How far above a unit its bar floats on screen, in world units.
 const BAR_GAP: f32 = 0.2;
-/// The bar's width, as a share of the unit's sprite width.
-const BAR_WIDTH: f32 = 0.8;
 /// The bar's height, in world units.
 const BAR_HEIGHT: f32 = 0.12;
 /// How far the fill sits in front of the background, so it's drawn on top.
@@ -25,7 +24,15 @@ const FILL_COLOR: Color = Color::srgb(0.85, 0.15, 0.15);
 
 /// The bar above a unit. It's a child of the unit.
 #[derive(Component)]
-pub struct HealthBar;
+pub struct HealthBar {
+    /// How far above the unit's feet it floats on screen, in world units.
+    height: f32,
+}
+
+/// How wide a unit's bar is: as wide as its shadow, and so about as wide as its body.
+fn bar_width(appearance: &UnitAppearance) -> f32 {
+    appearance.shadow_radius * 2.0
+}
 
 /// The part of a bar that shows the remaining health. It's a child of the [`HealthBar`].
 #[derive(Component)]
@@ -96,15 +103,16 @@ fn show_health(
             &Health,
             &MaxHealth,
             &UnitAppearance,
+            Option<&MonsterKind>,
             Option<&HasHealthBar>,
         ),
         Changed<Health>,
     >,
     mut fills: Query<&mut Transform, With<HealthBarFill>>,
 ) {
-    for (unit, health, max, appearance, bar) in &units {
+    for (unit, health, max, appearance, kind, bar) in &units {
         let fraction = health.0 / max.0;
-        let width = appearance.size.x * BAR_WIDTH;
+        let width = bar_width(appearance);
         match (fraction < 1.0, bar) {
             (true, Some(bar)) => {
                 if let Ok(mut transform) = fills.get_mut(bar.fill) {
@@ -113,12 +121,14 @@ fn show_health(
             }
             (true, None) => {
                 let mut fill = Entity::PLACEHOLDER;
+                let filled = kind.map_or(1.0, |kind| kind.definition().filled_height);
+                let height = appearance.size.y * filled + BAR_GAP;
                 let bar = commands
                     .spawn((
                         Name::new("Health bar"),
-                        HealthBar,
+                        HealthBar { height },
                         ChildOf(unit),
-                        Transform::from_xyz(0.0, appearance.size.y + BAR_GAP, 0.0),
+                        Transform::from_xyz(0.0, height, 0.0),
                         Visibility::default(),
                     ))
                     .with_children(|bar| {
@@ -149,22 +159,27 @@ fn show_health(
 }
 
 /// Turns every bar flat toward the camera, so it reads like part of the screen.
+///
+/// The camera looks down at an angle, so heights look shorter than they are. Sprites are
+/// stretched to make up for that (see [`crate::billboard`]), and bars are raised by as much.
 fn face_camera(
     camera: Query<&Transform, (With<MainCamera>, Without<HealthBar>)>,
-    mut bars: Query<&mut Transform, With<HealthBar>>,
+    mut bars: Query<(&mut Transform, &HealthBar)>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
     };
-    for mut bar in &mut bars {
-        bar.rotation = camera.rotation;
+    let foreshortening = camera.up().y.max(0.05);
+    for (mut transform, bar) in &mut bars {
+        transform.rotation = camera.rotation;
+        transform.translation.y = bar.height / foreshortening;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{monster_kinds::MonsterKind, monsters::monster};
+    use crate::monsters::monster;
 
     fn app() -> App {
         let mut app = App::new();
@@ -200,7 +215,7 @@ mod tests {
     /// The fill's width as a share of the whole bar.
     fn fill_fraction(app: &mut App, unit: Entity) -> f32 {
         let fill = app.world().get::<HasHealthBar>(unit).unwrap().fill;
-        let width = app.world().get::<UnitAppearance>(unit).unwrap().size.x * BAR_WIDTH;
+        let width = bar_width(app.world().get::<UnitAppearance>(unit).unwrap());
         app.world().get::<Transform>(fill).unwrap().scale.x / width
     }
 
@@ -255,5 +270,25 @@ mod tests {
 
         app.world_mut().despawn(slime);
         assert_eq!(bars(&mut app), 0);
+    }
+
+    #[test]
+    fn bars_float_just_above_every_kind_on_screen() {
+        for kind in MonsterKind::ALL {
+            let mut app = app();
+            let camera = Transform::from_xyz(0.0, 46.0, 38.6).looking_at(Vec3::ZERO, Vec3::Y);
+            app.world_mut().spawn((MainCamera, camera));
+            let unit = app.world_mut().spawn(monster(kind, Vec3::ZERO)).id();
+            app.update();
+            hurt(&mut app, unit, 0.5);
+
+            let bar = app.world().get::<HasHealthBar>(unit).unwrap().bar;
+            let bar = app.world().get::<Transform>(bar).unwrap().translation;
+            // How far up on screen it is from the unit's feet.
+            let on_screen = bar.dot(*camera.up());
+            let definition = kind.definition();
+            let top = definition.height * definition.filled_height;
+            assert!((on_screen - top - BAR_GAP).abs() < 1e-3, "{kind:?}");
+        }
     }
 }
