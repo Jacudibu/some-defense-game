@@ -11,6 +11,7 @@ pub mod castle_models;
 pub mod collision;
 pub mod combat;
 pub mod death_knights;
+pub mod dogs;
 pub mod game_over;
 pub mod ghosts;
 pub mod ghouls;
@@ -54,8 +55,11 @@ impl Plugin for GamePlugin {
         ));
         // Units, the economy and the flow of a run.
         app.add_plugins((
-            monsters::MonstersPlugin,
-            waves::WavesPlugin,
+            (
+                monsters::MonstersPlugin,
+                dogs::DogsPlugin,
+                waves::WavesPlugin,
+            ),
             wave_bar::WaveBarPlugin,
             announcements::AnnouncementsPlugin,
             introductions::IntroductionsPlugin,

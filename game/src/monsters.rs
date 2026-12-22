@@ -57,7 +57,9 @@ impl Plugin for MonstersPlugin {
 
 /// Points every monster at the castle in the center. Running into it is handled by
 /// [`crate::castle`].
-fn walk_to_castle(mut monsters: Query<(&Transform, &MonsterKind, &mut Velocity), With<Monster>>) {
+pub fn walk_to_castle(
+    mut monsters: Query<(&Transform, &MonsterKind, &mut Velocity), With<Monster>>,
+) {
     for (transform, kind, mut velocity) in &mut monsters {
         let speed = kind.definition().speed;
         velocity.0 = -transform.translation.with_y(0.0).normalize_or_zero() * speed;

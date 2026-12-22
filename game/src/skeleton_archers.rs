@@ -397,7 +397,7 @@ fn land_bones(
     mut commands: Commands,
     mut bones: Query<
         (Entity, &mut Transform, &mut Velocity, &mut Pose),
-        (With<Bone>, Without<LandedBone>),
+        (With<Bone>, Without<LandedBone>, Without<CarriedBone>),
     >,
     mut landed: ResMut<LandedBones>,
 ) {
@@ -431,6 +431,30 @@ fn land_bones(
             }
         }
     }
+}
+
+/// A bone that something carries around.
+#[derive(Component, Debug)]
+pub struct CarriedBone;
+
+/// Takes a landed bone off the ground, for whoever carries it to move it along.
+pub fn pick_up_bone(commands: &mut Commands, landed: &mut LandedBones, bone: Entity) {
+    landed.0.retain(|other| *other != bone);
+    commands
+        .entity(bone)
+        .remove::<LandedBone>()
+        // It isn't moving on its own, so it doesn't spin. This just holds it sideways.
+        .insert((CarriedBone, Pose::Spinning(std::f32::consts::FRAC_PI_2)));
+}
+
+/// Puts a carried bone back on the ground below `position`.
+pub fn drop_bone(commands: &mut Commands, landed: &mut LandedBones, bone: Entity, position: Vec3) {
+    landed.0.push_back(bone);
+    commands.entity(bone).remove::<CarriedBone>().insert((
+        LandedBone,
+        Pose::Lying(std::f32::consts::FRAC_PI_2),
+        Transform::from_translation(position.with_y(0.0)),
+    ));
 }
 
 /// A new run starts without landed bones: the last run's were cleared with everything else.

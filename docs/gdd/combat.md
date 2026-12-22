@@ -15,7 +15,7 @@ Combat is based entirely on collisions. There are no attack animations: units fi
 
 ## Monster kinds
 
-Monsters come in kinds. Every kind behaves the same: it walks straight to the castle and fights by running into things. Kinds differ only in their stats and look: HP, souls left, speed, knockback, size, sprite and color. Tougher kinds only join in from a later wave, and some wait until the castle has annoyed them (see [Progression](progression.md#who-attacks-when)).
+Monsters come in kinds. They all walk straight to the castle and fight by running into things. Most kinds differ only in their stats and look: HP, souls left, speed, knockback, size, sprite and color. Tougher kinds only join in from a later wave, and some wait until the castle has annoyed them (see [Progression](progression.md#who-attacks-when)).
 
 | Kind | HP | Souls | First wave |
 |---|---|---|---|
@@ -28,6 +28,8 @@ Monsters come in kinds. Every kind behaves the same: it walks straight to the ca
 
 All slimes share one white sprite, tinted with their color, and the same speed, knockback and size. Villagers are a little faster and harder to push around, and come in smaller groups. Stray dogs are fragile, but faster than ghouls, so only the dark lord can catch up with them.
 
+**Stray dogs can't resist bones.** Two out of three run to a thrown bone lying nearby, grab it, and run off with it. Once they're out of view, they're gone for good, and leave no soul. So a messy battlefield protects the castle. A dog that's hit on its way out drops the bone and attacks after all.
+
 ### Planned kinds
 
 Later kinds also differ in behavior:
@@ -36,7 +38,6 @@ Later kinds also differ in behavior:
 - **Bard:** speeds up the attackers around it.
 - **Battering ram:** barely gets knocked back.
 - **Priest:** goes after souls (see [Economy](economy.md#thieves)).
-- **Stray dogs** already run, but later they can't resist a thrown bone lying on the ground. They grab one and run off with it, unless it's one of the more determined dogs.
 - **Named bosses:** one every 10 waves or so.
 
 Attackers, bosses first, may later get skills of their own.
