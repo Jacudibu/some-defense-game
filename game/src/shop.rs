@@ -124,6 +124,12 @@ impl Purchases {
         self.0.get(&item.into()).copied().unwrap_or(0)
     }
 
+    /// Pretends `item` was bought `times` times, such as to set an upgrade's level in tests.
+    #[cfg(test)]
+    pub fn set_bought(&mut self, item: impl Into<ShopItem>, times: u32) {
+        self.0.insert(item.into(), times);
+    }
+
     /// The price of the next purchase of `item`.
     pub fn price(&self, item: impl Into<ShopItem>) -> u32 {
         let item = item.into();

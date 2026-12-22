@@ -12,23 +12,38 @@ use crate::shop::{Purchases, UnitKind};
 pub enum Upgrade {
     KnightSpeed,
     KnightDamage,
+    ArcherFireRate,
+    ArcherDamage,
+    CollectorSpeed,
+    CollectorCapacity,
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 2] = [Upgrade::KnightSpeed, Upgrade::KnightDamage];
+    pub const ALL: [Upgrade; 6] = [
+        Upgrade::KnightSpeed,
+        Upgrade::KnightDamage,
+        Upgrade::ArcherFireRate,
+        Upgrade::ArcherDamage,
+        Upgrade::CollectorSpeed,
+        Upgrade::CollectorCapacity,
+    ];
 
     /// The unit type it improves.
     pub fn unit(self) -> UnitKind {
         match self {
             Upgrade::KnightSpeed | Upgrade::KnightDamage => UnitKind::Knight,
+            Upgrade::ArcherFireRate | Upgrade::ArcherDamage => UnitKind::Archer,
+            Upgrade::CollectorSpeed | Upgrade::CollectorCapacity => UnitKind::Collector,
         }
     }
 
     /// The stat it improves.
     pub fn name(self) -> &'static str {
         match self {
-            Upgrade::KnightSpeed => "Speed",
-            Upgrade::KnightDamage => "Damage",
+            Upgrade::KnightSpeed | Upgrade::CollectorSpeed => "Speed",
+            Upgrade::KnightDamage | Upgrade::ArcherDamage => "Damage",
+            Upgrade::ArcherFireRate => "Fire rate",
+            Upgrade::CollectorCapacity => "Capacity",
         }
     }
 
@@ -37,6 +52,10 @@ impl Upgrade {
         match self {
             Upgrade::KnightSpeed => 8,
             Upgrade::KnightDamage => 10,
+            Upgrade::ArcherFireRate => 12,
+            Upgrade::ArcherDamage => 12,
+            Upgrade::CollectorSpeed => 8,
+            Upgrade::CollectorCapacity => 10,
         }
     }
 }
@@ -47,8 +66,8 @@ pub fn level(purchases: Option<&Purchases>, upgrade: Upgrade) -> u32 {
     purchases.map_or(0, |purchases| purchases.bought(upgrade))
 }
 
-/// How much faster a unit is with `level` levels of a speed upgrade that adds `per_level`
-/// of its base speed per level.
+/// How much faster a unit is, or how much more often it acts, with `level` levels of an
+/// upgrade that adds `per_level` of its base rate per level.
 pub fn speed_factor(level: u32, per_level: f32) -> f32 {
     1.0 + level as f32 * per_level
 }

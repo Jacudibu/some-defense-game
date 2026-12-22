@@ -20,6 +20,8 @@ use crate::{
     monsters::{MONSTER_HEIGHT, Monster},
     movement::Velocity,
     random::GameRng,
+    shop::Purchases,
+    upgrades::{Upgrade, level, speed_factor},
 };
 
 /// Archers shoot at monsters up to this far away on the ground, in world units.
@@ -34,7 +36,12 @@ pub const ARCHER_HEIGHT: f32 = 1.4;
 pub const WALL_RADIUS: f32 = CASTLE_RADIUS - 0.6;
 const ARCHER_COLOR: Color = Color::srgb(0.30, 0.75, 0.80);
 
+/// Each level of the fire rate upgrade adds this much of the base fire rate.
+pub const ARCHER_FIRE_RATE_PER_LEVEL: f32 = 0.1;
+
 pub const ARROW_DAMAGE: f32 = 1.0;
+/// Each level of the archers' damage upgrade adds this much damage to their arrows.
+pub const ARROW_DAMAGE_PER_LEVEL: f32 = 1.0;
 /// How far an arrow pushes the monster it hits, in world units.
 pub const ARROW_KNOCKBACK: f32 = 1.0;
 /// Every arrow takes this long from the bow to its target, however far away the target is.
@@ -104,7 +111,7 @@ pub fn random_archer(rng: &mut GameRng) -> impl Bundle + use<> {
     archer(angle, direction)
 }
 
-fn arrow(position: Vec3, velocity: Vec3) -> impl Bundle {
+fn arrow(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
     (
         Name::new("Arrow"),
         Arrow,
@@ -117,7 +124,7 @@ fn arrow(position: Vec3, velocity: Vec3) -> impl Bundle {
             height: ARROW_HEIGHT,
         },
         Side::Player,
-        Damage(ARROW_DAMAGE),
+        Damage(damage),
         KnockbackPower(ARROW_KNOCKBACK),
         UnitAppearance {
             sprite: None,
@@ -171,9 +178,18 @@ fn shoot(
     time: Res<Time>,
     mut archers: Query<(&Transform, &mut Reload), With<Archer>>,
     monsters: Query<(&Transform, Option<&Velocity>), With<Monster>>,
+    purchases: Option<Res<Purchases>>,
 ) {
+    let purchases = purchases.as_deref();
+    // A higher fire rate makes bows reload faster.
+    let fire_rate = speed_factor(
+        level(purchases, Upgrade::ArcherFireRate),
+        ARCHER_FIRE_RATE_PER_LEVEL,
+    );
+    let damage =
+        ARROW_DAMAGE + level(purchases, Upgrade::ArcherDamage) as f32 * ARROW_DAMAGE_PER_LEVEL;
     for (transform, mut reload) in &mut archers {
-        if !reload.0.tick(time.delta()).is_finished() {
+        if !reload.0.tick(time.delta().mul_f32(fire_rate)).is_finished() {
             continue;
         }
         let archer = transform.translation;
@@ -196,7 +212,7 @@ fn shoot(
             + velocity.with_y(0.0) * ARROW_FLIGHT_TIME.as_secs_f32()
             + Vec3::Y * MONSTER_HEIGHT / 2.0;
         let start = archer + Vec3::Y * BOW_HEIGHT;
-        commands.spawn(arrow(start, launch_velocity(start, aim)));
+        commands.spawn(arrow(start, launch_velocity(start, aim), damage));
         reload.0.reset();
     }
 }
@@ -351,7 +367,11 @@ mod tests {
         let monster = spawn_monster(&mut app, Vec3::new(5.0, 0.0, 0.0));
         let arrow = app
             .world_mut()
-            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(10.0, -5.0, 0.0)))
+            .spawn(arrow(
+                Vec3::new(5.0, 0.5, 0.0),
+                Vec3::new(10.0, -5.0, 0.0),
+                ARROW_DAMAGE,
+            ))
             .id();
 
         app.update();
@@ -375,7 +395,11 @@ mod tests {
         let knight = app.world_mut().spawn(knight(Vec3::new(5.0, 0.0, 0.0))).id();
         let arrow = app
             .world_mut()
-            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(10.0, 0.0, 0.0)))
+            .spawn(arrow(
+                Vec3::new(5.0, 0.5, 0.0),
+                Vec3::new(10.0, 0.0, 0.0),
+                ARROW_DAMAGE,
+            ))
             .id();
 
         app.update();
@@ -391,7 +415,11 @@ mod tests {
         let monster = spawn_monster(&mut app, Vec3::new(5.0, 0.0, 0.0));
         let arrow = app
             .world_mut()
-            .spawn(arrow(Vec3::new(5.0, 3.0, 0.0), Vec3::new(10.0, 0.0, 0.0)))
+            .spawn(arrow(
+                Vec3::new(5.0, 3.0, 0.0),
+                Vec3::new(10.0, 0.0, 0.0),
+                ARROW_DAMAGE,
+            ))
             .id();
 
         app.update();
@@ -409,11 +437,67 @@ mod tests {
         app.add_plugins(MovementPlugin);
         let arrow = app
             .world_mut()
-            .spawn(arrow(Vec3::new(5.0, 0.5, 0.0), Vec3::new(1.0, -5.0, 0.0)))
+            .spawn(arrow(
+                Vec3::new(5.0, 0.5, 0.0),
+                Vec3::new(1.0, -5.0, 0.0),
+                ARROW_DAMAGE,
+            ))
             .id();
 
         run_for(&mut app, Duration::from_millis(300));
 
         assert!(app.world().get_entity(arrow).is_err());
+    }
+
+    fn set_level(app: &mut App, upgrade: Upgrade, level: u32) {
+        let mut purchases = Purchases::default();
+        purchases.set_bought(upgrade, level);
+        app.insert_resource(purchases);
+    }
+
+    fn shots_in(app: &mut App, duration: Duration) -> usize {
+        spawn_monster(app, Vec3::new(10.0, 0.0, 0.0));
+        app.world_mut().spawn(archer(0.0, 0.0));
+        let mut arrows = std::collections::HashSet::new();
+        for _ in 0..duration.div_duration_f32(FRAME).ceil() as u32 {
+            app.update();
+            arrows.extend(
+                app.world_mut()
+                    .query_filtered::<Entity, With<Arrow>>()
+                    .iter(app.world()),
+            );
+        }
+        arrows.len()
+    }
+
+    #[test]
+    fn fire_rate_upgrades_make_archers_shoot_more_often() {
+        let duration = ARCHER_FIRE_INTERVAL * 10;
+        let mut base = app();
+        let base_shots = shots_in(&mut base, duration);
+        let mut upgraded = app();
+        set_level(&mut upgraded, Upgrade::ArcherFireRate, 5);
+        let upgraded_shots = shots_in(&mut upgraded, duration);
+
+        // 50% faster: about 15 shots instead of 10, plus the first shot right away.
+        assert!((10..=11).contains(&base_shots), "{base_shots}");
+        assert!(upgraded_shots >= 15, "{upgraded_shots}");
+    }
+
+    #[test]
+    fn damage_upgrades_make_arrows_hit_harder() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::ArcherDamage, 2);
+        spawn_monster(&mut app, Vec3::new(10.0, 0.0, 0.0));
+        app.world_mut().spawn(archer(0.0, 0.0));
+        app.update();
+
+        let damage = app
+            .world_mut()
+            .query_filtered::<&Damage, With<Arrow>>()
+            .single(app.world())
+            .unwrap()
+            .0;
+        assert_eq!(damage, ARROW_DAMAGE + 2.0 * ARROW_DAMAGE_PER_LEVEL);
     }
 }

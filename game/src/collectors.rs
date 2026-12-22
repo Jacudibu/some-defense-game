@@ -21,6 +21,8 @@ use crate::{
     configure_game_systems,
     gold::{COIN_RADIUS, COIN_VALUE, Coin, Gold, pick_up_coins},
     movement::Velocity,
+    shop::Purchases,
+    upgrades::{Upgrade, level, speed_factor},
 };
 
 pub const COLLECTOR_SPEED: f32 = 4.0;
@@ -28,6 +30,10 @@ pub const COLLECTOR_RADIUS: f32 = 0.35;
 pub const COLLECTOR_HEIGHT: f32 = 1.0;
 /// How many coins a collector carries before it returns to the castle.
 pub const COLLECTOR_CAPACITY: u32 = 5;
+/// Each level of the speed upgrade adds this much of the base speed.
+pub const COLLECTOR_SPEED_PER_LEVEL: f32 = 0.1;
+/// Each level of the capacity upgrade lets collectors carry this many more coins.
+pub const COLLECTOR_CAPACITY_PER_LEVEL: u32 = 1;
 const COLLECTOR_COLOR: Color = Color::srgb(0.80, 0.85, 0.95);
 /// How close to the castle wall a collector has to be to unload.
 const UNLOAD_DISTANCE: f32 = 0.3;
@@ -89,7 +95,9 @@ impl Plugin for CollectorsPlugin {
         app.init_resource::<Gold>().add_systems(
             Update,
             (
-                steer_collectors.in_set(GameSystems::Steer),
+                (upgrade_collector_capacity, steer_collectors)
+                    .chain()
+                    .in_set(GameSystems::Steer),
                 // After the player character, so that both never take the same coin.
                 (collect_coins, unload_at_castle)
                     .after(GameSystems::Move)
@@ -109,7 +117,13 @@ fn at_castle(position: Vec3) -> bool {
 fn steer_collectors(
     mut collectors: Query<(&Transform, &mut Velocity, &mut Collector)>,
     coins: Query<(Entity, &Transform), With<Coin>>,
+    purchases: Option<Res<Purchases>>,
 ) {
+    let speed = COLLECTOR_SPEED
+        * speed_factor(
+            level(purchases.as_deref(), Upgrade::CollectorSpeed),
+            COLLECTOR_SPEED_PER_LEVEL,
+        );
     // Coins that were picked up by someone else are gone, so their collectors look again.
     for (_, _, mut collector) in &mut collectors {
         if collector.target.is_some_and(|coin| !coins.contains(coin)) {
@@ -147,8 +161,26 @@ fn steer_collectors(
             None => None,
         };
         velocity.0 = destination.map_or(Vec3::ZERO, |destination| {
-            direction_around_castle(position, destination, COLLECTOR_RADIUS) * COLLECTOR_SPEED
+            direction_around_castle(position, destination, COLLECTOR_RADIUS) * speed
         });
+    }
+}
+
+/// Gives every collector the capacity of the current upgrade level: existing collectors when
+/// the level changes, and new collectors when they arrive.
+fn upgrade_collector_capacity(
+    purchases: Option<Res<Purchases>>,
+    mut collectors: Query<Mut<Collector>>,
+) {
+    let changed = purchases
+        .as_ref()
+        .is_some_and(|purchases| purchases.is_changed());
+    let capacity = COLLECTOR_CAPACITY
+        + level(purchases.as_deref(), Upgrade::CollectorCapacity) * COLLECTOR_CAPACITY_PER_LEVEL;
+    for mut collector in &mut collectors {
+        if (changed || collector.is_added()) && collector.capacity != capacity {
+            collector.capacity = capacity;
+        }
     }
 }
 
@@ -389,5 +421,41 @@ mod tests {
 
         let position = app.world().get::<Transform>(collector).unwrap().translation;
         assert!(position.length() >= CASTLE_RADIUS + COLLECTOR_RADIUS - 1e-4);
+    }
+
+    fn set_level(app: &mut App, upgrade: Upgrade, level: u32) {
+        let mut purchases = Purchases::default();
+        purchases.set_bought(upgrade, level);
+        app.insert_resource(purchases);
+    }
+
+    #[test]
+    fn speed_upgrades_make_collectors_faster() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::CollectorSpeed, 3);
+        let collector = spawn_collector(&mut app);
+        app.world_mut().spawn(coin(Vec3::new(0.0, 0.0, 14.0)));
+        app.update();
+
+        let speed = app.world().get::<Velocity>(collector).unwrap().0.length();
+        assert!((speed - COLLECTOR_SPEED * 1.3).abs() < 1e-4, "{speed}");
+    }
+
+    #[test]
+    fn capacity_upgrades_let_collectors_carry_more() {
+        let mut app = app();
+        let existing = spawn_collector(&mut app);
+        app.update();
+        set_level(&mut app, Upgrade::CollectorCapacity, 2);
+        let new = spawn_collector(&mut app);
+        app.update();
+
+        for collector in [existing, new] {
+            let capacity = app.world().get::<Collector>(collector).unwrap().capacity;
+            assert_eq!(
+                capacity,
+                COLLECTOR_CAPACITY + 2 * COLLECTOR_CAPACITY_PER_LEVEL
+            );
+        }
     }
 }
