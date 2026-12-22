@@ -82,7 +82,7 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 - **The wave bar** at the top of the screen shows the next three waves approaching from the right. A wave starts when it reaches the left end. Waves with a boss have a bigger marker.
 - **Wave announcements:** each wave has a title, such as "Wave 7: The Farmers' Union".
 - **Biographies:** one line per unit in the info panel, such as "Afraid of geese".
-- **The newspaper:** when the castle falls, a front page reports it: "Mighty evil finally slain". It covers how long the castle stood, the defender with the most kills, and who landed the final blow.
+- **The newspaper:** when the castle falls, a front page reports it: "Mighty evil finally slain". It covers how long the castle stood, the defender with the most kills, and who landed the final blow. The headline often fits whoever that was, and an obituary remembers one of the humans who fell, or the mayor.
 
 ## Open questions
 

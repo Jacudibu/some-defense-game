@@ -9,8 +9,9 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems, RunScoped,
     castle::{Castle, CastleFell},
-    combat::Kills,
+    combat::{Kills, MonsterKilled},
     configure_game_systems,
+    monster_kinds::MonsterKind,
     random::GameRng,
     unit_info::{Identity, UnitKinds, kind_name},
     waves::Waves,
@@ -26,6 +27,32 @@ const HEADLINES: &[&str] = &[
     "Darkness Lifts, Farmers Complain About Sun",
 ];
 
+/// Headlines that fit whoever landed the final blow.
+fn headlines_about(kind: MonsterKind) -> &'static [&'static str] {
+    match kind {
+        MonsterKind::GreenSlime | MonsterKind::RedSlime | MonsterKind::BlueSlime => &[
+            "Castle Falls to Puddle",
+            "Slimes Win, Cleanup to Take Weeks",
+            "Local Pond Celebrates",
+        ],
+        MonsterKind::SlimeKing => &["Slime King Expands Pond", "Royal Visit Ends in Rubble"],
+        MonsterKind::Villager => &[
+            "Neighborhood Dispute Settled",
+            "Farmers 1, Evil 0",
+            "Petition Successful",
+        ],
+        MonsterKind::StrayDog => &[
+            "Who Defeated Evil? Yes, You Did",
+            "Dark Lord Brought Down by Good Boy",
+            "Evil Fetched",
+        ],
+        MonsterKind::AngryMayor => &[
+            "Mayor Wins Argument",
+            "Fence Never Had a Permit, Says Mayor",
+        ],
+    }
+}
+
 const PAPER_COLOR: Color = Color::srgb(0.93, 0.90, 0.81);
 const INK_COLOR: Color = Color::srgb(0.13, 0.11, 0.10);
 const PAPER_WIDTH: f32 = 680.0;
@@ -33,6 +60,16 @@ const PAPER_WIDTH: f32 = 680.0;
 /// How long the current run has lasted, or the last one while the game is over.
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct RunDuration(pub Duration);
+
+/// The human that the newspaper remembers.
+#[derive(Resource, Debug, Default)]
+pub struct Obituary {
+    /// How many humans fell this run.
+    fallen: u32,
+    /// Whether it's about the mayor.
+    about_mayor: bool,
+    text: Option<String>,
+}
 
 /// Marks the game over screen.
 #[derive(Component)]
@@ -44,13 +81,17 @@ impl Plugin for GameOverPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.init_resource::<RunDuration>()
+            .init_resource::<Obituary>()
+            .add_message::<MonsterKilled>()
             .add_message::<CastleFell>()
             .add_systems(
                 OnEnter(GameState::Playing),
-                (clear_last_run, reset_run_duration),
+                (clear_last_run, reset_run_duration, reset_obituary),
             )
             .add_systems(OnEnter(GameState::GameOver), show_newspaper)
             .add_systems(Update, measure_run.in_set(GameSystems::Feedback))
+            // Also in the frame in which the castle falls.
+            .add_systems(Update, write_obituary.after(GameSystems::ResolveCollisions))
             .add_systems(
                 Update,
                 restart_on_key_press.run_if(in_state(GameState::GameOver)),
@@ -72,6 +113,61 @@ fn reset_run_duration(mut duration: ResMut<RunDuration>) {
 
 fn measure_run(time: Res<Time>, mut duration: ResMut<RunDuration>) {
     duration.0 += time.delta();
+}
+
+fn reset_obituary(mut obituary: ResMut<Obituary>) {
+    *obituary = Obituary::default();
+}
+
+/// Remembers one of the humans who fell, with the same chance for everyone. Only the mayor
+/// is always news.
+fn write_obituary(
+    mut obituary: ResMut<Obituary>,
+    mut killed: MessageReader<MonsterKilled>,
+    killers: Query<&Identity>,
+    kinds: UnitKinds,
+    mut rng: ResMut<GameRng>,
+) {
+    for kill in killed.read() {
+        let (Some(kind), Some(victim)) = (kill.kind, &kill.victim) else {
+            continue;
+        };
+        if !kind.is_human() {
+            continue;
+        }
+        obituary.fallen += 1;
+        let is_mayor = kind == MonsterKind::AngryMayor;
+        let picked = !obituary.about_mayor && rng.random_range(0..obituary.fallen) == 0;
+        if !is_mayor && !picked {
+            continue;
+        }
+        obituary.about_mayor = is_mayor;
+        let killer = killers
+            .get(kill.killer)
+            .ok()
+            .map(|identity| (identity.name.as_str(), kind_name(kill.killer, &kinds)));
+        obituary.text = Some(obituary_text(victim, killer));
+    }
+}
+
+/// `killer` is a name and a kind, or `None` for the castle itself.
+fn obituary_text(victim: &Identity, killer: Option<(&str, &str)>) -> String {
+    let Identity {
+        name,
+        age,
+        biography,
+    } = victim;
+    let cause = match killer {
+        Some((killer, "Dark lord")) => format!("Met {killer}, the dark lord, in person."),
+        Some((killer, "Skeleton archer")) => {
+            format!("Hit by a bone. It belonged to {killer}, a skeleton archer.")
+        }
+        Some((killer, kind)) => {
+            format!("Ran into {killer}, {}.", with_article(&kind.to_lowercase()))
+        }
+        None => "Leaned on the wrong castle.".to_string(),
+    };
+    format!("{name}, {age}. {cause} Will be remembered as follows: \"{biography}\"")
 }
 
 /// `count` of something, such as "1 kill" or "3 kills".
@@ -110,8 +206,7 @@ fn final_blow_story(fell: Option<&CastleFell>) -> String {
         kind,
     }) = fell
     else {
-        return "Nobody saw who landed the final blow. Several slimes claim it was them."
-            .to_string();
+        return "Nobody saw who landed the final blow. Everybody claims it was them.".to_string();
     };
     let kind = kind.map_or("stranger".to_string(), |kind| {
         kind.definition().name.to_lowercase()
@@ -153,6 +248,7 @@ fn show_newspaper(
     waves: Res<Waves>,
     duration: Res<RunDuration>,
     mut fell: MessageReader<CastleFell>,
+    obituary: Res<Obituary>,
     fighters: Query<(Entity, &Kills, Option<&Identity>), Or<(With<Identity>, With<Castle>)>>,
     kinds: UnitKinds,
     mut rng: ResMut<GameRng>,
@@ -165,14 +261,20 @@ fn show_newspaper(
             let who = identity.map(|identity| (identity.name.as_str(), kind_name(entity, &kinds)));
             (who, kills.0)
         });
-    let headline = HEADLINES[rng.random_range(0..HEADLINES.len())];
+    let fell = fell.read().last();
+    // Half of the time, the headline is about whoever did it.
+    let headlines = match fell.and_then(|fell| fell.kind) {
+        Some(kind) if rng.random_bool(0.5) => headlines_about(kind),
+        _ => HEADLINES,
+    };
+    let headline = headlines[rng.random_range(0..headlines.len())];
     let summary = format!(
         "The castle stood for {} and fell in wave {}.",
         duration_text(duration.0),
         waves.number
     );
     let stories = [
-        ("Hero of the Day", final_blow_story(fell.read().last())),
+        ("Hero of the Day", final_blow_story(fell)),
         ("Most Wanted", best_defender_story(best)),
     ];
 
@@ -266,6 +368,11 @@ fn show_newspaper(
                                     });
                             }
                         });
+                    if let Some(obituary) = &obituary.text {
+                        paper.spawn(rule());
+                        paper.spawn(line("In Loving Memory".to_string(), 20.0));
+                        paper.spawn(line(obituary.clone(), 14.0));
+                    }
                     paper.spawn(rule());
                     paper.spawn(line("Press R or Enter to try again".to_string(), 16.0));
                 });
@@ -284,7 +391,7 @@ fn restart_on_key_press(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ghouls::Ghoul, monster_kinds::MonsterKind, waves::WavesPlugin};
+    use crate::{ghouls::Ghoul, waves::WavesPlugin};
     use bevy::time::TimeUpdateStrategy;
 
     fn app() -> App {
@@ -375,7 +482,10 @@ mod tests {
         assert!(page.contains("wave 1"), "{page}");
         assert!(page.contains("Press R or Enter"), "{page}");
         assert!(
-            HEADLINES.iter().any(|headline| page.contains(headline)),
+            HEADLINES
+                .iter()
+                .chain(headlines_about(MonsterKind::RedSlime))
+                .any(|headline| page.contains(headline)),
             "{page}"
         );
     }
@@ -405,6 +515,7 @@ mod tests {
         let page = page(&mut app);
         assert!(page.contains("Not one defender"), "{page}");
         assert!(page.contains("Nobody saw"), "{page}");
+        assert!(!page.contains("In Loving Memory"), "{page}");
     }
 
     #[test]
@@ -474,5 +585,90 @@ mod tests {
     fn kinds_get_the_right_article() {
         assert_eq!(with_article("ghoul"), "a ghoul");
         assert_eq!(with_article("angry mayor"), "an angry mayor");
+    }
+
+    /// The name of `victim`, who was killed by `killer`.
+    fn kill(app: &mut App, kind: MonsterKind, victim: &str, killer: Entity) {
+        app.world_mut().write_message(MonsterKilled {
+            position: Vec3::ZERO,
+            direction: Vec3::X,
+            souls: 1,
+            kind: Some(kind),
+            victim: Some(identity(victim)),
+            killer,
+        });
+        app.update();
+    }
+
+    #[test]
+    fn the_page_remembers_a_human_who_fell() {
+        let mut app = app();
+        let nyx = app
+            .world_mut()
+            .spawn((Ghoul, identity("Nyx"), Kills(2)))
+            .id();
+        kill(&mut app, MonsterKind::GreenSlime, "Blorp", nyx);
+        assert!(app.world().resource::<Obituary>().text.is_none());
+        kill(&mut app, MonsterKind::Villager, "Gerald", nyx);
+        kill(&mut app, MonsterKind::StrayDog, "Biscuit", nyx);
+
+        set_state(&mut app, GameState::GameOver);
+        let page = page(&mut app);
+        assert!(page.contains("In Loving Memory"), "{page}");
+        assert!(page.contains("Gerald, 7. Ran into Nyx, a ghoul."), "{page}");
+
+        set_state(&mut app, GameState::Playing);
+        assert!(app.world().resource::<Obituary>().text.is_none());
+    }
+
+    #[test]
+    fn every_fallen_human_can_be_remembered_but_the_mayor_always_is() {
+        let mut remembered = std::collections::HashSet::new();
+        for seed in 0..40 {
+            let mut app = app();
+            app.insert_resource(GameRng::seeded(seed));
+            for name in ["Agnes", "Bob", "Pip"] {
+                kill(&mut app, MonsterKind::Villager, name, Entity::PLACEHOLDER);
+            }
+            let text = |app: &App| app.world().resource::<Obituary>().text.clone().unwrap();
+            assert!(text(&app).contains("Leaned on the wrong castle."));
+            remembered.insert(text(&app));
+
+            kill(
+                &mut app,
+                MonsterKind::AngryMayor,
+                "Mayor Crumb",
+                Entity::PLACEHOLDER,
+            );
+            for _ in 0..5 {
+                kill(&mut app, MonsterKind::Villager, "Ned", Entity::PLACEHOLDER);
+            }
+            assert!(text(&app).starts_with("Mayor Crumb"));
+        }
+        assert_eq!(remembered.len(), 3);
+    }
+
+    #[test]
+    fn headlines_never_blame_somebody_else() {
+        for kind in MonsterKind::ALL {
+            let mut seen: std::collections::HashSet<&str> = default();
+            for seed in 0..30 {
+                let mut app = app();
+                app.insert_resource(GameRng::seeded(seed));
+                app.world_mut().write_message(CastleFell {
+                    by: Some(identity("Somebody")),
+                    kind: Some(kind),
+                });
+                set_state(&mut app, GameState::GameOver);
+                let page = page(&mut app);
+                let fitting = headlines_about(kind)
+                    .iter()
+                    .find(|headline| page.contains(**headline));
+                let general = HEADLINES.iter().any(|headline| page.contains(headline));
+                assert!(fitting.is_some() || general, "{kind:?}: {page}");
+                seen.extend(fitting);
+            }
+            assert!(!seen.is_empty(), "{kind:?} makes headlines");
+        }
     }
 }

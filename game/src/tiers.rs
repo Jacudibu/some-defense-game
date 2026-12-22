@@ -303,6 +303,7 @@ mod tests {
                 direction: Vec3::X,
                 souls: 1,
                 kind: Some(kind),
+                victim: None,
                 killer: Entity::PLACEHOLDER,
             });
             app.update();

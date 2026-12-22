@@ -13,6 +13,7 @@ use crate::{
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::{Knockback, Velocity},
+    unit_info::Identity,
 };
 
 /// Hit points of a monster. It dies when they reach zero. Player units have no health.
@@ -70,7 +71,7 @@ pub struct HitLanded {
 }
 
 /// A monster died. Its position is where it dropped its loot.
-#[derive(Message, Debug, Clone, Copy, PartialEq)]
+#[derive(Message, Debug, Clone, PartialEq)]
 pub struct MonsterKilled {
     pub position: Vec3,
     /// The direction the killing blow would have knocked the monster, along the ground.
@@ -79,6 +80,8 @@ pub struct MonsterKilled {
     pub souls: u32,
     /// What kind of monster it was.
     pub kind: Option<MonsterKind>,
+    /// Who it was, if it had a name.
+    pub victim: Option<Identity>,
     /// Who gets the credit. For a projectile, that's whoever threw it.
     pub killer: Entity,
 }
@@ -133,6 +136,7 @@ fn resolve_collisions(
         &mut Health,
         &mut Knockback,
         Option<&MonsterKind>,
+        Option<&Identity>,
     )>,
     mut killed: MessageWriter<MonsterKilled>,
     mut hits: MessageWriter<HitLanded>,
@@ -149,8 +153,14 @@ fn resolve_collisions(
         else {
             continue;
         };
-        let Ok((monster_transform, monster_power, mut health, mut monster_knockback, kind)) =
-            monsters.get_mut(collision.monster)
+        let Ok((
+            monster_transform,
+            monster_power,
+            mut health,
+            mut monster_knockback,
+            kind,
+            identity,
+        )) = monsters.get_mut(collision.monster)
         else {
             continue;
         };
@@ -194,6 +204,7 @@ fn resolve_collisions(
                 direction,
                 souls: souls_dropped(kind),
                 kind: kind.copied(),
+                victim: identity.cloned(),
                 killer: thrown_by.map_or(collision.player, |thrown_by| thrown_by.0),
             });
         } else {
@@ -244,7 +255,7 @@ mod tests {
     struct Killed(Vec<MonsterKilled>);
 
     fn record_kills(mut reader: MessageReader<MonsterKilled>, mut killed: ResMut<Killed>) {
-        killed.0.extend(reader.read().copied());
+        killed.0.extend(reader.read().cloned());
     }
 
     fn app() -> App {
@@ -387,6 +398,7 @@ mod tests {
                 position: Vec3::new(0.5, 0.0, 0.0),
                 direction: Vec3::X,
                 kind: None,
+                victim: None,
                 souls: 1,
                 killer: ghoul,
             }]

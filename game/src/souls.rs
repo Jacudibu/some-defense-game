@@ -363,6 +363,7 @@ mod tests {
     fn kill_monster_at(app: &mut App, position: Vec3) {
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
@@ -416,6 +417,7 @@ mod tests {
         let mut app = app();
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position: Vec3::ZERO,
             direction: Vec3::X,
             souls: 3,
@@ -629,6 +631,7 @@ mod tests {
         let position = Vec3::new(3.0, 0.0, -2.0);
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position,
             direction: Vec3::X,
             souls: 1,
@@ -667,6 +670,7 @@ mod tests {
         spawn_player_at(&mut app, position);
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
@@ -689,6 +693,7 @@ mod tests {
         let position = Vec3::new(3.0, 0.0, 0.0);
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position,
             direction: Vec3::ZERO,
             souls: 1,
@@ -707,6 +712,7 @@ mod tests {
         kill_monster_at(&mut app, Vec3::X * 20.0);
         app.world_mut().write_message(MonsterKilled {
             kind: None,
+            victim: None,
             position: Vec3::Z * -15.0,
             direction: Vec3::X,
             souls: 30,

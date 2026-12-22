@@ -199,6 +199,10 @@ impl MonsterKind {
         MonsterKind::AngryMayor,
     ];
 
+    pub fn is_human(self) -> bool {
+        matches!(self, MonsterKind::Villager | MonsterKind::AngryMayor)
+    }
+
     pub fn definition(self) -> &'static MonsterDefinition {
         match self {
             MonsterKind::RedSlime => &RED_SLIME,

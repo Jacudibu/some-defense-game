@@ -297,6 +297,7 @@ fn resolve_castle_hits(
                     direction,
                     souls: souls_dropped(kind),
                     kind: kind.copied(),
+                    victim: identity.cloned(),
                     killer: collision.player,
                 });
             } else {
@@ -626,7 +627,7 @@ mod tests {
             .world()
             .resource::<Messages<MonsterKilled>>()
             .iter_current_update_messages()
-            .copied()
+            .cloned()
             .collect();
         assert_eq!(kills.len(), 1, "it drops its soul like any other");
         assert!(kills[0].direction.x > 0.9, "knocked away from the castle");
