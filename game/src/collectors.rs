@@ -126,8 +126,11 @@ fn steer_collectors(
             COLLECTOR_SPEED_PER_LEVEL,
         );
     // Coins that were picked up by someone else are gone, so their collectors look again.
+    // Full collectors, such as ones that filled up on coins they walked over, give up their
+    // coin for another collector and head home.
     for (_, _, mut collector) in &mut collectors {
-        if collector.target.is_some_and(|coin| !coins.contains(coin)) {
+        let gone = collector.target.is_some_and(|coin| !coins.contains(coin));
+        if collector.target.is_some() && (gone || collector.is_full()) {
             collector.target = None;
         }
     }
@@ -364,6 +367,30 @@ mod tests {
         assert_eq!(
             app.world().get::<Collector>(collector).unwrap().target,
             Some(far)
+        );
+    }
+
+    /// A collector that fills up on a coin it walks over must give up the coin it was
+    /// heading for and bring its haul home, instead of waiting on that coin forever.
+    #[test]
+    fn collectors_filled_on_the_way_go_home() {
+        let mut app = app();
+        let collector = spawn_collector(&mut app);
+        let far = app.world_mut().spawn(coin(Vec3::new(0.0, 0.0, 14.0))).id();
+        app.update();
+        app.world_mut()
+            .get_mut::<Collector>(collector)
+            .unwrap()
+            .carrying = COLLECTOR_CAPACITY - 1;
+        let position = app.world().get::<Transform>(collector).unwrap().translation;
+        app.world_mut().spawn(coin(position + Vec3::Z * 1.5));
+
+        run_until(&mut app, |app| gold(app) > 0);
+
+        assert_eq!(gold(&app), COLLECTOR_CAPACITY * COIN_VALUE);
+        assert!(
+            app.world().get_entity(far).is_ok(),
+            "the far coin is left for later"
         );
     }
 
