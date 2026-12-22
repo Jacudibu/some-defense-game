@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    GameSystems, RunScoped,
+    GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
     collision::{Collider, Side},
     combat::{Health, KnockbackPower},
@@ -29,6 +29,7 @@ pub struct Monster;
 pub fn monster(position: Vec3) -> impl Bundle {
     (
         Name::new("Monster"),
+        Unit,
         Monster,
         RunScoped,
         Transform::from_translation(position),

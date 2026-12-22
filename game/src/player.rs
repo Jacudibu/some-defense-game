@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 
 use crate::{
-    GameState, GameSystems, RunScoped,
+    GameState, GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
     castle::CASTLE_RADIUS,
     collision::{Collider, Side},
@@ -56,6 +56,7 @@ impl Plugin for PlayerPlugin {
 fn spawn_player(mut commands: Commands) {
     commands.spawn((
         Name::new("Player"),
+        Unit,
         Player,
         RunScoped,
         Transform::from_translation(START_POSITION),

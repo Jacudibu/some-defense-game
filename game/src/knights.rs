@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameSystems, RunScoped,
+    GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
     castle::{CASTLE_RADIUS, direction_around_castle},
     collision::{Collider, Side},
@@ -67,6 +67,7 @@ pub fn gate_position(index: usize) -> Vec3 {
 pub fn knight(position: Vec3) -> impl Bundle {
     (
         Name::new("Knight"),
+        Unit,
         Knight,
         RunScoped,
         Transform::from_translation(position),

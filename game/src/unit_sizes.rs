@@ -1,14 +1,14 @@
-//! Every unit gets a slightly random size when it appears, so crowds look less like copies of
-//! one another. The size applies to the whole unit: its billboard, its shadow and its
-//! collider. Coins and arrows have no random size.
+//! Every [`Unit`] gets a slightly random size when it appears, so crowds look less like
+//! copies of one another. The size applies to the whole unit: its billboard, its shadow and
+//! its collider, if it has one. Coins and arrows aren't units, so they keep their size.
 
 use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
+    Unit,
     billboard::UnitAppearance,
     collision::Collider,
-    combat::Projectile,
     random::{GameRng, RandomPlugin},
 };
 
@@ -26,21 +26,22 @@ impl Plugin for UnitSizesPlugin {
     }
 }
 
-/// Scales a new unit as soon as it appears, before anything reads its size. Units are what
-/// has both a look and a collider; projectiles are left as they are.
+/// Scales a new unit as soon as it appears, before anything reads its size.
 fn randomize_size(
-    add: On<Add<UnitAppearance>>,
-    mut units: Query<(&mut UnitAppearance, &mut Collider), Without<Projectile>>,
+    add: On<Add<Unit>>,
+    mut units: Query<(&mut UnitAppearance, Option<&mut Collider>)>,
     mut rng: ResMut<GameRng>,
 ) {
-    let Ok((mut appearance, mut collider)) = units.get_mut(add.entity) else {
+    let Ok((mut appearance, collider)) = units.get_mut(add.entity) else {
         return;
     };
     let scale = rng.random_range(1.0 - SIZE_VARIATION..=1.0 + SIZE_VARIATION);
     appearance.size *= scale;
     appearance.shadow_radius *= scale;
-    collider.radius *= scale;
-    collider.height *= scale;
+    if let Some(mut collider) = collider {
+        collider.radius *= scale;
+        collider.height *= scale;
+    }
 }
 
 #[cfg(test)]
@@ -90,6 +91,21 @@ mod tests {
         assert!((collider.height - MONSTER_HEIGHT * scale).abs() < 1e-5);
         assert!((appearance.size.y - MONSTER_HEIGHT * scale).abs() < 1e-5);
         assert!((appearance.shadow_radius / scale - MONSTER_HEIGHT / 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn archers_get_random_sizes_too() {
+        let mut app = app();
+        let sizes: Vec<f32> = (0..20)
+            .map(|_| {
+                let archer = app.world_mut().spawn(crate::archers::archer(0.0, 1.0)).id();
+                app.world().get::<UnitAppearance>(archer).unwrap().size.y
+            })
+            .collect();
+
+        let lowest = sizes.iter().copied().fold(f32::MAX, f32::min);
+        let highest = sizes.iter().copied().fold(f32::MIN, f32::max);
+        assert!(highest > lowest, "sizes vary: {sizes:?}");
     }
 
     #[test]

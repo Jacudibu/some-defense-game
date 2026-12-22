@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use rand::RngExt;
 
 use crate::{
-    GameState, GameSystems, RunScoped,
+    GameState, GameSystems, RunScoped, Unit,
     billboard::{Lean, UnitAppearance},
     castle::{CASTLE_HEIGHT, CASTLE_RADIUS},
     collision::{Collider, Side},
@@ -113,6 +113,7 @@ pub fn wall_position(angle: f32) -> Vec3 {
 pub fn archer(angle: f32, direction: f32) -> impl Bundle {
     (
         Name::new("Archer"),
+        Unit,
         Archer { angle, direction },
         Reload::ready(),
         RunScoped,

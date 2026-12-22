@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 
 use crate::{
-    GameSystems, RunScoped,
+    GameSystems, RunScoped, Unit,
     billboard::UnitAppearance,
     castle::{CASTLE_RADIUS, direction_around_castle},
     collision::{Collider, Side},
@@ -76,6 +76,7 @@ impl Collector {
 pub fn collector(position: Vec3) -> impl Bundle {
     (
         Name::new("Collector"),
+        Unit,
         Collector::default(),
         RunScoped,
         Transform::from_translation(position),

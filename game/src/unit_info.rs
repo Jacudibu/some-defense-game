@@ -1,20 +1,19 @@
 //! Every unit has a name and an age. Hovering the mouse over a unit shows a small panel in
-//! the top left with who it is and its stats.
+//! the top right with who it is and its stats.
 //!
-//! Units are what [`unit_sizes`](crate::unit_sizes) treats as units: everything with a look
-//! and a collider, except projectiles. Coins and arrows have no names.
+//! Only [`Unit`]s have names: coins and arrows don't.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 use rand::RngExt;
 
 use crate::{
+    Unit,
     archers::{ARCHER_FIRE_INTERVAL, ARCHER_PATROL_SPEED, ARCHER_RANGE, Archer},
     archers::{archer_fire_rate_factor, arrow_damage},
-    billboard::{Billboard, UnitAppearance},
+    billboard::Billboard,
     castle::MONSTER_CASTLE_DAMAGE,
     collectors::{Collector, collector_speed},
-    collision::{Collider, Side},
-    combat::{Damage, Health, Projectile},
+    combat::{Damage, Health},
     knights::{KNIGHT_SPEED, Knight, knight_speed_factor},
     monsters::{MONSTER_HEALTH, MONSTER_SPEED, Monster},
     player::{Player, player_speed},
@@ -87,17 +86,15 @@ impl Plugin for UnitInfoPlugin {
 
 /// Gives a new unit a random name and age, fitting its side.
 fn name_new_units(
-    add: On<Add<UnitAppearance>>,
+    add: On<Add<Unit>>,
     mut commands: Commands,
-    units: Query<&Side, (With<Collider>, Without<Projectile>)>,
+    monsters: Query<(), With<Monster>>,
     mut rng: ResMut<GameRng>,
 ) {
-    let Ok(side) = units.get(add.entity) else {
-        return;
-    };
-    let (names, ages) = match side {
-        Side::Monster => (ATTACKER_NAMES, ATTACKER_AGES),
-        Side::Player | Side::Neutral => (DEFENDER_NAMES, DEFENDER_AGES),
+    let (names, ages) = if monsters.contains(add.entity) {
+        (ATTACKER_NAMES, ATTACKER_AGES)
+    } else {
+        (DEFENDER_NAMES, DEFENDER_AGES)
     };
     let name = names[rng.random_range(0..names.len())].to_string();
     let age = rng.random_range(ages);
@@ -160,9 +157,9 @@ fn spawn_panel(mut commands: Commands) {
         TextFont::from_font_size(14.0),
         Node {
             position_type: PositionType::Absolute,
-            // Below the wave counter.
+            // Below the gold counter.
             top: Val::Px(44.0),
-            left: Val::Px(12.0),
+            right: Val::Px(12.0),
             padding: UiRect::all(Val::Px(8.0)),
             border_radius: BorderRadius::all(Val::Px(6.0)),
             display: Display::None,
@@ -323,6 +320,15 @@ mod tests {
         let attacker = identity(&app, attacker).unwrap();
         assert!(ATTACKER_NAMES.contains(&attacker.name.as_str()));
         assert!(ATTACKER_AGES.contains(&attacker.age));
+    }
+
+    #[test]
+    fn archers_have_names_too() {
+        let mut app = app();
+        let archer = app.world_mut().spawn(crate::archers::archer(0.0, 1.0)).id();
+
+        let archer = identity(&app, archer).unwrap();
+        assert!(DEFENDER_NAMES.contains(&archer.name.as_str()));
     }
 
     #[test]

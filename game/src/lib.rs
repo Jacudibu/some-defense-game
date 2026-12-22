@@ -84,6 +84,11 @@ pub enum GameState {
     GameOver,
 }
 
+/// Marks a unit: the player character, a defender or a monster. Coins and arrows aren't
+/// units. Units get a random size and a name when they appear.
+#[derive(Component, Debug, Default, Clone, Copy)]
+pub struct Unit;
+
 /// Marks entities that belong to a single run, such as monsters. They're removed when a new
 /// run starts.
 #[derive(Component, Debug, Default, Clone, Copy)]
