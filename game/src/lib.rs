@@ -282,4 +282,45 @@ mod tests {
         }
         panic!("the mayor is still standing");
     }
+
+    #[test]
+    fn three_ghouls_cant_keep_a_boss_away_from_the_castle() {
+        use crate::{
+            castle::CastleHealth,
+            monster_kinds::MonsterKind,
+            monsters::monster,
+            tiers::{StartingTier, Tier},
+        };
+        for (tier, boss) in [
+            (Tier::RitualCircle, MonsterKind::SlimeKing),
+            (Tier::FortifiedCircle, MonsterKind::AngryMayor),
+        ] {
+            let mut app = App::new();
+            app.insert_resource(GameRng::seeded(8))
+                .insert_resource(StartingTier(tier))
+                .add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    20,
+                )))
+                .add_plugins(GamePlugin);
+            app.update();
+            app.world_mut()
+                .spawn(monster(boss, Vec3::new(14.0, 0.0, 1.0)));
+            for i in 0..3 {
+                let direction = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X;
+                app.world_mut().spawn(ghouls::ghoul(direction * 6.0));
+            }
+            // Nobody else arrives within this minute.
+            for _ in 0..3000 {
+                app.update();
+            }
+            let mut castles = app.world_mut().query::<&CastleHealth>();
+            let health = castles.single(app.world()).unwrap().current;
+            let full = tier.definition().health;
+            assert!(health < full / 2.0, "{boss:?} only got it to {health}");
+        }
+    }
 }

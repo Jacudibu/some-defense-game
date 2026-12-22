@@ -50,6 +50,8 @@ pub const MONSTER_CASTLE_DAMAGE: f32 = 1.0;
 pub const CASTLE_KNOCKBACK: f32 = 4.0;
 /// How far the shockwave pushes monsters when the castle moves up, in world units.
 pub const SHOCKWAVE_KNOCKBACK: f32 = 9.0;
+/// Even bosses feel at least this much of the shockwave, however well they hold their ground.
+const SHOCKWAVE_MIN_TAKEN: f32 = 0.25;
 /// How long the shockwave stuns monsters.
 pub const SHOCKWAVE_RECOVERY: Duration = Duration::from_millis(1500);
 /// How long a monster is stunned after bouncing off the castle. While stunned, it doesn't
@@ -203,7 +205,8 @@ fn shockwave(
     }
     for (monster, transform, mut knockback, kind) in &mut monsters {
         let outward = transform.translation.with_y(0.0).normalize_or(Vec3::X);
-        knockback.push(outward, SHOCKWAVE_KNOCKBACK * knockback_taken(kind));
+        let taken = knockback_taken(kind).max(SHOCKWAVE_MIN_TAKEN);
+        knockback.push(outward, SHOCKWAVE_KNOCKBACK * taken);
         commands
             .entity(monster)
             .insert(Recovering::for_duration(SHOCKWAVE_RECOVERY));
