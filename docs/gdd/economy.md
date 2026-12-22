@@ -24,6 +24,7 @@ Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of 
 | Knight | Movement speed, damage |
 | Archer | Fire rate, damage |
 | Collector | Movement speed, inventory size |
+| Player character | Coin magnet |
 
 Planned for later:
 
