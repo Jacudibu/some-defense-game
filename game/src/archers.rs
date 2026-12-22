@@ -3,8 +3,8 @@
 //! Archers stand on top of the castle wall and walk along it. Whenever their bow is ready and
 //! a monster is in range, they shoot an arrow in an arc, aimed at where the monster will be
 //! when the arrow comes down. Arrows only hit what they pass through on the way down
-//! (see ADR 0002). Arrows that miss stick in the ground for a while, leaning back the way
-//! they came, and no longer hit anything.
+//! (see ADR 0002). Arrows point along their flight, with their tip at their position. Arrows
+//! that miss stick in the ground for a while, tip first, and no longer hit anything.
 
 use std::time::Duration;
 
@@ -126,6 +126,8 @@ pub fn arrow(position: Vec3, velocity: Vec3, damage: f32) -> impl Bundle {
         RunScoped,
         Transform::from_translation(position),
         Velocity(velocity),
+        // The billboard stands on the tip and reaches back along the flight.
+        Lean(-velocity),
         Collider {
             radius: ARROW_RADIUS,
             height: ARROW_HEIGHT,
@@ -167,7 +169,8 @@ impl Plugin for ArchersPlugin {
                     .after(GameSystems::Move)
                     .before(GameSystems::DetectCollisions),
                 stick_landed_arrows.after(GameSystems::ResolveCollisions),
-                remove_old_stuck_arrows.in_set(GameSystems::Feedback),
+                (point_arrows_along_their_flight, remove_old_stuck_arrows)
+                    .in_set(GameSystems::Feedback),
             ),
         );
     }
@@ -232,8 +235,15 @@ fn apply_half_gravity(time: Res<Time>, mut arrows: Query<&mut Velocity, With<Arr
     }
 }
 
-/// Stops arrows that reach the ground where they land. They lean back the way they came, so
-/// they look stuck in the ground, and they no longer collide with anything.
+/// Turns flying arrows to follow their arc.
+fn point_arrows_along_their_flight(mut arrows: Query<(&Velocity, &mut Lean), With<Arrow>>) {
+    for (velocity, mut lean) in &mut arrows {
+        lean.0 = -velocity.0;
+    }
+}
+
+/// Stops arrows that reach the ground where they land. They keep pointing the way they flew,
+/// so they look stuck in the ground, and they no longer collide with anything.
 fn stick_landed_arrows(
     mut commands: Commands,
     mut arrows: Query<(Entity, &mut Transform, &Velocity), (With<Arrow>, Without<StuckArrow>)>,
@@ -473,6 +483,27 @@ mod tests {
             .id();
         run_for(app, Duration::from_millis(300));
         arrow
+    }
+
+    #[test]
+    fn flying_arrows_point_along_their_flight() {
+        let mut app = app();
+        app.add_plugins(MovementPlugin);
+        let arrow = app
+            .world_mut()
+            .spawn(arrow(
+                Vec3::new(0.0, 5.0, 0.0),
+                Vec3::new(10.0, 5.0, 0.0),
+                ARROW_DAMAGE,
+            ))
+            .id();
+
+        for _ in 0..20 {
+            app.update();
+            let velocity = app.world().get::<Velocity>(arrow).unwrap().0;
+            let lean = app.world().get::<Lean>(arrow).unwrap().0;
+            assert_eq!(lean, -velocity, "the tail trails behind the tip");
+        }
     }
 
     #[test]
