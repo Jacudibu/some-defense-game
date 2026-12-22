@@ -81,12 +81,22 @@ Goal: the game looks and reads like the [dark lord setting](../gdd/vision.md#the
 - 0038 The newspaper
 - 0039 Swirling souls
 
+### Milestone 4: The ritual circle
+
+Goal: a run starts with a chalk circle and grows into a castle, tier by tier, with everything built from simple shapes.
+
+- 0040 Castle tiers
+- 0041 The ritual circle
+- 0042 Units and upgrades unlocked by tiers
+- 0043 The Slime King
+- 0044 Moving up is a big moment
+- 0045 Zooming out
+
 ### Later milestones
 
 Not broken down into tasks yet, in the order we'd like to build them:
 
-1. **The ritual circle:** castle tiers built from simple shapes, the Slime King who unlocks the first one, and zooming out.
-2. **First humans:** villagers and stray dogs.
-3. **Zombie squads:** the upgrade that turns death knights into commanders, and faster collision checks for bigger swarms (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
-4. **Pacts and skills.**
-5. **Infamy.**
+1. **First humans:** villagers and stray dogs.
+2. **Zombie squads:** the upgrade that turns death knights into commanders, and faster collision checks for bigger swarms (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
+3. **Pacts and skills.**
+4. **Infamy.**
