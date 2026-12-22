@@ -155,17 +155,21 @@ fn spawn_panel(mut commands: Commands) {
     ));
 }
 
-/// What kind of unit something is, as shown in the panel.
-fn kind_name(
-    entity: Entity,
-    kinds: &Query<(
+/// Tells what kind of unit something is, for [`kind_name`].
+pub type UnitKinds<'w, 's> = Query<
+    'w,
+    's,
+    (
         Has<Player>,
         Has<DeathKnight>,
         Has<SkeletonArcher>,
         Has<Ghost>,
         Has<Monster>,
-    )>,
-) -> &'static str {
+    ),
+>;
+
+/// What kind of unit something is, as shown in the panel.
+pub fn kind_name(entity: Entity, kinds: &UnitKinds) -> &'static str {
     match kinds.get(entity) {
         Ok((true, ..)) => "Dark lord",
         Ok((_, true, ..)) => "Death knight",
@@ -181,13 +185,7 @@ fn describe(
     unit: Entity,
     purchases: Option<&Purchases>,
     identities: &Query<&Identity>,
-    kinds: &Query<(
-        Has<Player>,
-        Has<DeathKnight>,
-        Has<SkeletonArcher>,
-        Has<Ghost>,
-        Has<Monster>,
-    )>,
+    kinds: &UnitKinds,
     stats: &Query<(
         Option<&Health>,
         Option<&Damage>,
@@ -267,13 +265,7 @@ fn show_hovered_unit(
     hovered: Res<HoveredUnit>,
     purchases: Option<Res<Purchases>>,
     identities: Query<&Identity>,
-    kinds: Query<(
-        Has<Player>,
-        Has<DeathKnight>,
-        Has<SkeletonArcher>,
-        Has<Ghost>,
-        Has<Monster>,
-    )>,
+    kinds: UnitKinds,
     stats: Query<(
         Option<&Health>,
         Option<&Damage>,

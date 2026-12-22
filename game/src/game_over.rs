@@ -1,9 +1,38 @@
-//! The end of a run: when the castle falls, the game freezes and shows how far the player
-//! got. Pressing R or Enter starts a new run.
+//! The end of a run: when the castle falls, the game freezes and a newspaper front page
+//! reports it (see `docs/gdd/progression.md`). Pressing R or Enter starts a new run.
+
+use std::time::Duration;
 
 use bevy::prelude::*;
+use rand::RngExt;
 
-use crate::{GameState, RunScoped, configure_game_systems, waves::Waves};
+use crate::{
+    GameState, GameSystems, RunScoped,
+    castle::{Castle, CastleFell},
+    combat::Kills,
+    configure_game_systems,
+    random::GameRng,
+    unit_info::{Identity, UnitKinds, kind_name},
+    waves::Waves,
+};
+
+const HEADLINES: &[&str] = &[
+    "Mighty Evil Finally Slain",
+    "Dark Lord-to-Be No Longer to Be",
+    "Local Evil Defeated, Property Values Soar",
+    "Castle Falls, Geese Unharmed",
+    "Ritual Cancelled Until Further Notice",
+    "Area Castle Now Area Rubble",
+    "Darkness Lifts, Farmers Complain About Sun",
+];
+
+const PAPER_COLOR: Color = Color::srgb(0.93, 0.90, 0.81);
+const INK_COLOR: Color = Color::srgb(0.13, 0.11, 0.10);
+const PAPER_WIDTH: f32 = 680.0;
+
+/// How long the current run has lasted, or the last one while the game is over.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RunDuration(pub Duration);
 
 /// Marks the game over screen.
 #[derive(Component)]
@@ -14,8 +43,14 @@ pub struct GameOverPlugin;
 impl Plugin for GameOverPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
-        app.add_systems(OnEnter(GameState::Playing), clear_last_run)
-            .add_systems(OnEnter(GameState::GameOver), show_game_over_screen)
+        app.init_resource::<RunDuration>()
+            .add_message::<CastleFell>()
+            .add_systems(
+                OnEnter(GameState::Playing),
+                (clear_last_run, reset_run_duration),
+            )
+            .add_systems(OnEnter(GameState::GameOver), show_newspaper)
+            .add_systems(Update, measure_run.in_set(GameSystems::Feedback))
             .add_systems(
                 Update,
                 restart_on_key_press.run_if(in_state(GameState::GameOver)),
@@ -31,7 +66,122 @@ pub fn clear_last_run(mut commands: Commands, entities: Query<Entity, With<RunSc
     }
 }
 
-fn show_game_over_screen(mut commands: Commands, waves: Res<Waves>) {
+fn reset_run_duration(mut duration: ResMut<RunDuration>) {
+    *duration = RunDuration::default();
+}
+
+fn measure_run(time: Res<Time>, mut duration: ResMut<RunDuration>) {
+    duration.0 += time.delta();
+}
+
+/// `count` of something, such as "1 kill" or "3 kills".
+fn counted(count: u64, thing: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {thing}{plural}")
+}
+
+fn duration_text(duration: Duration) -> String {
+    let (minutes, seconds) = (duration.as_secs() / 60, duration.as_secs() % 60);
+    match (minutes, seconds) {
+        (0, seconds) => counted(seconds, "second"),
+        (minutes, 0) => counted(minutes, "minute"),
+        _ => format!(
+            "{} and {}",
+            counted(minutes, "minute"),
+            counted(seconds, "second")
+        ),
+    }
+}
+
+/// The story about whoever landed the final blow.
+fn final_blow_story(fell: Option<&CastleFell>) -> String {
+    let Some(CastleFell {
+        by: Some(attacker),
+        kind,
+    }) = fell
+    else {
+        return "Nobody saw who landed the final blow. Several slimes claim it was them."
+            .to_string();
+    };
+    let kind = kind.map_or("stranger".to_string(), |kind| {
+        kind.definition().name.to_lowercase()
+    });
+    let Identity {
+        name,
+        age,
+        biography,
+    } = attacker;
+    format!(
+        "{name}, a {kind} aged {age}, landed the final blow. What we know about {name} so \
+         far: \"{biography}\""
+    )
+}
+
+/// The story about the defender with the most kills: a name and a kind, or the castle itself.
+fn best_defender_story(best: Option<(Option<(&str, &str)>, u32)>) -> String {
+    match best {
+        Some((Some((name, kind)), kills)) => format!(
+            "{name}, a {}, is wanted for {}. Do not approach. Do not make eye contact.",
+            kind.to_lowercase(),
+            counted(kills.into(), "kill")
+        ),
+        Some((None, kills)) => format!(
+            "The castle itself is wanted for {}. Investigators are questioning the walls.",
+            counted(kills.into(), "kill")
+        ),
+        None => {
+            "Not one defender managed to hurt anybody. They are said to be embarrassed.".to_string()
+        }
+    }
+}
+
+/// Reports the end of the run on the front page of a newspaper.
+fn show_newspaper(
+    mut commands: Commands,
+    waves: Res<Waves>,
+    duration: Res<RunDuration>,
+    mut fell: MessageReader<CastleFell>,
+    fighters: Query<(Entity, &Kills, Option<&Identity>), Or<(With<Identity>, With<Castle>)>>,
+    kinds: UnitKinds,
+    mut rng: ResMut<GameRng>,
+) {
+    let best = fighters
+        .iter()
+        .filter(|(_, kills, _)| kills.0 > 0)
+        .max_by_key(|(_, kills, _)| kills.0)
+        .map(|(entity, kills, identity)| {
+            let who = identity.map(|identity| (identity.name.as_str(), kind_name(entity, &kinds)));
+            (who, kills.0)
+        });
+    let headline = HEADLINES[rng.random_range(0..HEADLINES.len())];
+    let summary = format!(
+        "The castle stood for {} and fell in wave {}. The purpose of the circle remains unclear.",
+        duration_text(duration.0),
+        waves.number
+    );
+    let stories = [
+        ("Hero of the Day", final_blow_story(fell.read().last())),
+        ("Most Wanted", best_defender_story(best)),
+    ];
+
+    let line = |text: String, size: f32| {
+        (
+            Text::new(text),
+            TextFont::from_font_size(size),
+            TextLayout::justify(Justify::Center),
+            TextColor(INK_COLOR),
+        )
+    };
+    let rule = || {
+        (
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(2.0),
+                ..default()
+            },
+            BackgroundColor(INK_COLOR),
+        )
+    };
     commands
         .spawn((
             Name::new("Game over screen"),
@@ -41,24 +191,68 @@ fn show_game_over_screen(mut commands: Commands, waves: Res<Waves>) {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: Val::Px(12.0),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+            // Above the shop and everything else.
+            GlobalZIndex(1),
         ))
         .with_children(|screen| {
-            screen.spawn((
-                Text::new("The castle has fallen"),
-                TextFont::from_font_size(48.0),
-            ));
-            screen.spawn(Text::new(format!(
-                "You held out until wave {}",
-                waves.number
-            )));
-            screen.spawn(Text::new("Press R or Enter to play again"));
+            screen
+                .spawn((
+                    Name::new("Newspaper"),
+                    Node {
+                        width: Val::Px(PAPER_WIDTH),
+                        max_width: Val::Percent(95.0),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::all(Val::Px(28.0)),
+                        row_gap: Val::Px(14.0),
+                        ..default()
+                    },
+                    BackgroundColor(PAPER_COLOR),
+                ))
+                .with_children(|paper| {
+                    paper.spawn(line("THE DAILY PITCHFORK".to_string(), 22.0));
+                    paper.spawn(rule());
+                    paper.spawn(line(headline.to_string(), 40.0));
+                    paper.spawn(line(summary, 16.0));
+                    paper.spawn(rule());
+                    paper
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            column_gap: Val::Px(28.0),
+                            ..default()
+                        })
+                        .with_children(|columns| {
+                            for (title, story) in stories {
+                                columns
+                                    .spawn(Node {
+                                        // Both columns get the same width.
+                                        flex_basis: Val::Px(0.0),
+                                        flex_grow: 1.0,
+                                        flex_direction: FlexDirection::Column,
+                                        row_gap: Val::Px(6.0),
+                                        ..default()
+                                    })
+                                    .with_children(|column| {
+                                        for (text, size) in
+                                            [(title.to_string(), 20.0), (story, 14.0)]
+                                        {
+                                            column.spawn((
+                                                Text::new(text),
+                                                TextFont::from_font_size(size),
+                                                TextColor(INK_COLOR),
+                                            ));
+                                        }
+                                    });
+                            }
+                        });
+                    paper.spawn(rule());
+                    paper.spawn(line("Press R or Enter to try again".to_string(), 16.0));
+                });
         });
 }
 
@@ -74,7 +268,8 @@ fn restart_on_key_press(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{random::GameRng, waves::WavesPlugin};
+    use crate::{death_knights::DeathKnight, monster_kinds::MonsterKind, waves::WavesPlugin};
+    use bevy::time::TimeUpdateStrategy;
 
     fn app() -> App {
         let mut app = App::new();
@@ -110,6 +305,115 @@ mod tests {
 
         set_state(&mut app, GameState::Playing);
         assert_eq!(count::<With<GameOverScreen>>(&mut app), 0);
+    }
+
+    /// Everything written on the front page.
+    fn page(app: &mut App) -> String {
+        let screen = app
+            .world_mut()
+            .query_filtered::<Entity, With<GameOverScreen>>()
+            .single(app.world())
+            .unwrap();
+        let mut texts = Vec::new();
+        let mut open = vec![screen];
+        while let Some(entity) = open.pop() {
+            if let Some(text) = app.world().get::<Text>(entity) {
+                texts.push(text.0.clone());
+            }
+            if let Some(children) = app.world().get::<Children>(entity) {
+                open.extend(children.iter());
+            }
+        }
+        texts.join("\n")
+    }
+
+    fn identity(name: &str) -> Identity {
+        Identity {
+            name: name.to_string(),
+            age: 7,
+            biography: "Mostly water.",
+        }
+    }
+
+    #[test]
+    fn the_page_names_the_final_blow_and_the_best_defender() {
+        let mut app = app();
+        for (name, kills) in [("Skarn", 3), ("Malgrim", 12), ("Hexa", 5)] {
+            app.world_mut()
+                .spawn((DeathKnight, identity(name), Kills(kills)));
+        }
+        app.world_mut().spawn((Castle, Kills(4)));
+        app.world_mut().resource_mut::<RunDuration>().0 = Duration::from_secs(61);
+        app.world_mut().write_message(CastleFell {
+            by: Some(identity("Blorp")),
+            kind: Some(MonsterKind::RedSlime),
+        });
+
+        set_state(&mut app, GameState::GameOver);
+
+        let page = page(&mut app);
+        assert!(page.contains("Blorp, a red slime aged 7"), "{page}");
+        assert!(page.contains("Mostly water."), "{page}");
+        assert!(page.contains("Malgrim, a death knight"), "{page}");
+        assert!(page.contains("12 kills"), "{page}");
+        assert!(page.contains("1 minute and 1 second"), "{page}");
+        assert!(page.contains("wave 1"), "{page}");
+        assert!(page.contains("Press R or Enter"), "{page}");
+        assert!(
+            HEADLINES.iter().any(|headline| page.contains(headline)),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn the_castle_can_be_the_best_defender() {
+        let mut app = app();
+        app.world_mut()
+            .spawn((DeathKnight, identity("Skarn"), Kills(0)));
+        app.world_mut().spawn((Castle, Kills(1)));
+
+        set_state(&mut app, GameState::GameOver);
+
+        let page = page(&mut app);
+        assert!(
+            page.contains("The castle itself is wanted for 1 kill."),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn a_run_without_kills_still_makes_the_news() {
+        let mut app = app();
+        app.world_mut()
+            .spawn((DeathKnight, identity("Skarn"), Kills(0)));
+
+        set_state(&mut app, GameState::GameOver);
+
+        let page = page(&mut app);
+        assert!(page.contains("Not one defender"), "{page}");
+        assert!(page.contains("Nobody saw"), "{page}");
+    }
+
+    #[test]
+    fn the_run_duration_stops_with_the_run_and_starts_over() {
+        let mut app = app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            200,
+        )));
+        let duration = |app: &App| app.world().resource::<RunDuration>().0;
+        for _ in 0..10 {
+            app.update();
+        }
+        let played = duration(&app);
+        assert!(played >= Duration::from_millis(1600), "{played:?}");
+
+        set_state(&mut app, GameState::GameOver);
+        let ended = duration(&app);
+        app.update();
+        assert_eq!(duration(&app), ended, "stopped");
+
+        set_state(&mut app, GameState::Playing);
+        assert!(duration(&app) <= Duration::from_millis(200), "started over");
     }
 
     #[test]

@@ -24,6 +24,7 @@ use crate::{
     monster_kinds::MonsterKind,
     movement::Knockback,
     shop::{Bought, Purchases, ShopItem},
+    unit_info::Identity,
     upgrades::{Upgrade, level},
 };
 
@@ -105,6 +106,7 @@ impl Plugin for CastlePlugin {
         app.add_message::<Collision>()
             .add_message::<HitLanded>()
             .add_message::<MonsterKilled>()
+            .add_message::<CastleFell>()
             .add_message::<Bought>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
             .add_systems(OnEnter(GameState::Playing), reset_castle)
@@ -216,6 +218,15 @@ fn repair_with_purchases(mut bought: MessageReader<Bought>, mut castles: Query<&
     }
 }
 
+/// The castle's health reached zero. The attacker may be dead by now too, so this says who it
+/// was.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct CastleFell {
+    /// Who landed the final blow, if they have a name.
+    pub by: Option<Identity>,
+    pub kind: Option<MonsterKind>,
+}
+
 fn resolve_castle_hits(
     mut commands: Commands,
     mut collisions: MessageReader<Collision>,
@@ -226,12 +237,14 @@ fn resolve_castle_hits(
             &mut Knockback,
             Option<&mut Health>,
             Option<&MonsterKind>,
+            Option<&Identity>,
         ),
         Without<Castle>,
     >,
     mut next_state: ResMut<NextState<GameState>>,
     mut hits: MessageWriter<HitLanded>,
     mut killed: MessageWriter<MonsterKilled>,
+    mut fell: MessageWriter<CastleFell>,
     purchases: Option<Res<Purchases>>,
 ) {
     let thorns =
@@ -240,7 +253,7 @@ fn resolve_castle_hits(
         let Ok((castle_transform, mut health)) = castles.get_mut(collision.player) else {
             continue;
         };
-        let Ok((monster_transform, mut knockback, monster_health, kind)) =
+        let Ok((monster_transform, mut knockback, monster_health, kind, identity)) =
             monsters.get_mut(collision.monster)
         else {
             continue;
@@ -261,6 +274,7 @@ fn resolve_castle_hits(
             .entity(collision.monster)
             .insert(Recovering::for_duration(MONSTER_BOUNCE_RECOVERY));
 
+        let was_standing = health.current > 0.0;
         health.current = (health.current - MONSTER_CASTLE_DAMAGE).max(0.0);
         commands
             .entity(collision.player)
@@ -270,6 +284,13 @@ fn resolve_castle_hits(
         });
         if health.current <= 0.0 {
             next_state.set(GameState::GameOver);
+            // Only the first of several blows in the same frame is the final one.
+            if was_standing {
+                fell.write(CastleFell {
+                    by: identity.cloned(),
+                    kind: kind.copied(),
+                });
+            }
         }
 
         // Thorns hurt the monster, and can kill it like any other blow.
@@ -641,6 +662,41 @@ mod tests {
         assert!(
             app.world().get::<Castle>(kills[0].killer).is_some(),
             "credited to the castle"
+        );
+    }
+
+    #[test]
+    fn the_final_blow_is_reported_once_even_if_the_attacker_dies() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::CastleThorns, GREEN_SLIME.health as u32);
+        // Raising the level heals the castle, so let that happen first.
+        app.update();
+        set_health(&mut app, MONSTER_CASTLE_DAMAGE);
+        let blorp = Identity {
+            name: "Blorp".to_string(),
+            age: 3,
+            biography: "Mostly water.",
+        };
+        let first = spawn_monster_at_wall(&mut app);
+        let second = spawn_monster_at_wall(&mut app);
+        for monster in [first, second] {
+            app.world_mut().entity_mut(monster).insert(blorp.clone());
+        }
+        app.update();
+
+        assert!(app.world().get_entity(first).is_err(), "thorns killed it");
+        let fell: Vec<_> = app
+            .world()
+            .resource::<Messages<CastleFell>>()
+            .iter_current_update_messages()
+            .cloned()
+            .collect();
+        assert_eq!(
+            fell,
+            [CastleFell {
+                by: Some(blorp),
+                kind: Some(MonsterKind::GreenSlime),
+            }]
         );
     }
 
