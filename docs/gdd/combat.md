@@ -19,7 +19,7 @@ Only units on **opposite sides** collide. Monsters pass through other monsters, 
 
 - **Knight and monster:** the knight deals damage to the monster. Both are knocked back away from each other.
 - **Projectile and monster:** the projectile deals damage to the monster and knocks it back.
-- **Arrows fly in an arc**, at roughly the same speed whatever the distance, with a little random variation. Far shots take longer and fly higher. Arrows only hit a monster when they come down low enough to pass through it, usually near the end of their flight. An arrow that reaches the ground without hitting anything sticks in it for a while, and no longer hits anything.
+- **Arrows fly in an arc**, at roughly the same speed whatever the distance, with a little random variation. Far shots take longer and fly higher. Arrows only hit a monster when they come down low enough to pass through it, usually near the end of their flight. An arrow that reaches the ground without hitting anything sticks in it and no longer hits anything. Only the most recent 1000 stay; older ones make room.
 - **Monster and castle:** the castle loses HP. The castle is immovable, so only the monster is knocked back, and it's knocked back a fair distance. That distance gives the castle a breather before the same monster hits it again. By default, the monster takes no damage. A **thorns** upgrade for the castle could change that later.
 - **Knockback strength** differs by unit type. A heavy unit pushes a light one further than the reverse.
 
