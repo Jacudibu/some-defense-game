@@ -24,8 +24,9 @@ Monsters come in kinds. Every kind behaves the same: it walks straight to the ca
 | Blue slime | 7 | 3 | 6 |
 | Slime King (boss) | 120 | 40 | 8, once |
 | Villager | 10 | 3 | 2 after the fence |
+| Stray dog | 2 | 1 | 4 after the fence |
 
-All slimes share one white sprite, tinted with their color, and the same speed, knockback and size. Villagers are a little faster and harder to push around, and come in smaller groups.
+All slimes share one white sprite, tinted with their color, and the same speed, knockback and size. Villagers are a little faster and harder to push around, and come in smaller groups. Stray dogs are fragile, but faster than ghouls, so only the dark lord can catch up with them.
 
 ### Planned kinds
 
@@ -35,7 +36,7 @@ Later kinds also differ in behavior:
 - **Bard:** speeds up the attackers around it.
 - **Battering ram:** barely gets knocked back.
 - **Priest:** goes after souls (see [Economy](economy.md#thieves)).
-- **Stray dog:** fast, but can't resist a thrown bone lying on the ground. It grabs one and runs off with it, unless it's one of the more determined dogs.
+- **Stray dogs** already run, but later they can't resist a thrown bone lying on the ground. They grab one and run off with it, unless it's one of the more determined dogs.
 - **Named bosses:** one every 10 waves or so.
 
 Attackers, bosses first, may later get skills of their own.

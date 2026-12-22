@@ -172,4 +172,51 @@ mod tests {
             .count();
         assert!(monsters > 0);
     }
+
+    /// Lets 20 dogs loose on a fortified circle, and returns its health after `seconds`.
+    fn dog_attack(ghouls: u32, archers: u32, seconds: u32) -> f32 {
+        use crate::{
+            castle::CastleHealth, monster_kinds::MonsterKind, monsters::monster, tiers::Tier,
+        };
+        let mut app = App::new();
+        app.insert_resource(GameRng::seeded(8))
+            .insert_resource(tiers::StartingTier(Tier::FortifiedCircle))
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                20,
+            )))
+            .add_plugins(GamePlugin);
+        app.update();
+        for i in 0..ghouls {
+            let direction = Quat::from_rotation_y(i as f32 * 2.4) * Vec3::X;
+            app.world_mut().spawn(ghouls::ghoul(direction * 6.0));
+        }
+        for i in 0..archers {
+            let archer = skeleton_archers::skeleton_archer(i as f32 * 2.0, 1.0);
+            app.world_mut().spawn(archer);
+        }
+        for i in 0..20 {
+            let direction = Quat::from_rotation_y(i as f32 * 0.7) * Vec3::X;
+            let position = direction * (30.0 + i as f32);
+            app.world_mut()
+                .spawn(monster(MonsterKind::StrayDog, position));
+        }
+        for _ in 0..seconds * 50 {
+            app.update();
+        }
+        let mut castles = app.world_mut().query::<&CastleHealth>();
+        castles.single(app.world()).unwrap().current
+    }
+
+    #[test]
+    fn a_pack_of_dogs_hurts_but_a_small_army_stops_it() {
+        let full = tiers::FORTIFIED_CIRCLE.health;
+        let undefended = dog_attack(0, 0, 10);
+        assert!(undefended < full / 2.0, "{undefended}");
+        let defended = dog_attack(8, 3, 20);
+        assert!(defended > full / 2.0, "{defended}");
+    }
 }

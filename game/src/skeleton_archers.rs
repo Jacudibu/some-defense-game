@@ -1109,4 +1109,29 @@ mod tests {
         let from_tower = position.with_y(0.0).distance(corner_tower_position(3));
         assert!((from_tower - CORNER_TOWER_PATROL_RADIUS).abs() < 1e-4);
     }
+
+    #[test]
+    fn archers_hit_running_dogs() {
+        use crate::{monster_kinds::STRAY_DOG, monsters::MonstersPlugin};
+        for distance in [9.0, 11.0, 13.0] {
+            let mut app = app();
+            app.add_plugins((
+                MovementPlugin,
+                CollisionPlugin,
+                CombatPlugin,
+                MonstersPlugin,
+            ));
+            let dog = crate::monsters::monster(MonsterKind::StrayDog, Vec3::X * distance);
+            let dog = app.world_mut().spawn(dog).id();
+            app.update();
+            app.world_mut().spawn(skeleton_archer(0.0, 0.0));
+            // Long enough for one bone to arrive, but not for a second throw.
+            run_for(&mut app, Duration::from_millis(1000));
+            let health = app
+                .world()
+                .get::<Health>(dog)
+                .map_or(0.0, |health| health.0);
+            assert!(health < STRAY_DOG.health, "missed from {distance}");
+        }
+    }
 }

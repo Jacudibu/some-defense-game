@@ -93,6 +93,47 @@ pub const SLIME_KING: IdentityPool = IdentityPool {
     biographies: &["Inherited the pond from his mother, the previous puddle."],
 };
 
+/// Dogs without a home, but with opinions.
+pub const DOGS: IdentityPool = IdentityPool {
+    names: &[
+        "Biscuit",
+        "Rags",
+        "Duke",
+        "Muffin",
+        "Scruff",
+        "Bandit",
+        "Pickles",
+        "Growler",
+        "Pudding",
+        "Fang",
+        "Button",
+        "Rufus",
+        "Mudge",
+        "Gravy",
+        "Patches",
+        "Sir Barks",
+        "Turnip",
+        "Moss",
+    ],
+    ages: 1..=14,
+    biographies: &[
+        "Good boy. Wrong side.",
+        "Smelled skeletons. Came running.",
+        "Has buried something important. Forgot where.",
+        "Is mostly here for the running.",
+        "Bites first. Never asks questions.",
+        "Was promised a ham.",
+        "Barks at the moon. The moon has not replied.",
+        "Chased a cart once. Caught it. Didn't know what to do.",
+        "Not a wolf, but won't correct you.",
+        "Sleeps under the mayor's porch.",
+        "Has fleas. The fleas have opinions, too.",
+        "Would leave for a sausage.",
+        "Knows one trick, and this isn't it.",
+        "Hates the postman. Hates you a bit more.",
+    ],
+};
+
 /// Humans from the neighborhood.
 pub const HUMANS: IdentityPool = IdentityPool {
     names: &[

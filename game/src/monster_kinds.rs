@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    identities::{HUMANS, IdentityPool, SLIME_KING, SLIMES},
+    identities::{DOGS, HUMANS, IdentityPool, SLIME_KING, SLIMES},
     tiers::Tier,
 };
 
@@ -130,6 +130,26 @@ pub const VILLAGER: MonsterDefinition = MonsterDefinition {
     boss: false,
 };
 
+/// The first fast ones. They outrun ghouls, but not the dark lord.
+pub const STRAY_DOG: MonsterDefinition = MonsterDefinition {
+    name: "Stray dog",
+    identities: &DOGS,
+    sprite: None,
+    color: Color::srgb(0.42, 0.26, 0.14),
+    health: 2.0,
+    souls: 1,
+    speed: 4.0,
+    knockback: 0.6,
+    knockback_taken: 1.0,
+    radius: 0.4,
+    height: 0.8,
+    width: 1.2,
+    annoyed_by: Tier::FortifiedCircle,
+    first_wave: 4,
+    debut_title: "Somebody Let the Dogs Out",
+    boss: false,
+};
+
 /// A kind of monster. Every monster carries its kind as a component.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MonsterKind {
@@ -138,15 +158,17 @@ pub enum MonsterKind {
     BlueSlime,
     SlimeKing,
     Villager,
+    StrayDog,
 }
 
 impl MonsterKind {
-    pub const ALL: [MonsterKind; 5] = [
+    pub const ALL: [MonsterKind; 6] = [
         MonsterKind::GreenSlime,
         MonsterKind::RedSlime,
         MonsterKind::BlueSlime,
         MonsterKind::SlimeKing,
         MonsterKind::Villager,
+        MonsterKind::StrayDog,
     ];
 
     pub fn definition(self) -> &'static MonsterDefinition {
@@ -156,6 +178,7 @@ impl MonsterKind {
             MonsterKind::BlueSlime => &BLUE_SLIME,
             MonsterKind::SlimeKing => &THE_SLIME_KING,
             MonsterKind::Villager => &VILLAGER,
+            MonsterKind::StrayDog => &STRAY_DOG,
         }
     }
 }
@@ -170,5 +193,13 @@ mod tests {
         assert_eq!((green.health, green.souls), (3.0, 1));
         assert_eq!((red.health, red.souls), (5.0, 2));
         assert_eq!((blue.health, blue.souls), (7.0, 3));
+    }
+
+    #[test]
+    fn dogs_outrun_ghouls_but_not_the_dark_lord() {
+        const {
+            assert!(STRAY_DOG.speed > crate::ghouls::GHOUL_SPEED);
+            assert!(STRAY_DOG.speed < crate::player::PLAYER_SPEED);
+        }
     }
 }

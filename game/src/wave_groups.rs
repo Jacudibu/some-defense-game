@@ -90,8 +90,37 @@ pub const VILLAGERS_AND_SLIMES: WaveGroup = WaveGroup {
     ],
 };
 
+pub const VILLAGERS_WITH_DOGS: WaveGroup = WaveGroup {
+    members: &[(MonsterKind::StrayDog, 1), (MonsterKind::Villager, 3)],
+    size: 0.6,
+    titles: &[
+        "They Brought the Dogs",
+        "Walkies",
+        "The Village and Its Best Friends",
+        "Please Keep Dogs on a Leash",
+    ],
+};
+
+/// They're over the plain in seconds, so there are fewer of them.
+pub const DOG_PACK: WaveGroup = WaveGroup {
+    members: &[(MonsterKind::StrayDog, 1)],
+    size: 0.4,
+    titles: &[
+        "Release the Hounds",
+        "Who's a Good Boy? None of Them",
+        "Fetch",
+        "It's Raining Dogs",
+    ],
+};
+
 /// Every group there is.
-pub const GROUPS: &[&WaveGroup] = &[&SLIMES_ONLY, &VILLAGERS_ONLY, &VILLAGERS_AND_SLIMES];
+pub const GROUPS: &[&WaveGroup] = &[
+    &SLIMES_ONLY,
+    &VILLAGERS_ONLY,
+    &VILLAGERS_AND_SLIMES,
+    &VILLAGERS_WITH_DOGS,
+    &DOG_PACK,
+];
 
 /// Titles that fit everyone.
 pub const ANY_GROUP_TITLES: &[&str] = &[

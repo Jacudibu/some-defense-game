@@ -570,4 +570,18 @@ mod tests {
             assert_eq!(without_fence, &SLIMES_ONLY);
         }
     }
+
+    #[test]
+    fn dogs_come_two_waves_after_the_first_villagers() {
+        let arrival = |kind| Waves::at(30, &[0, 11]).arrival(kind);
+        assert_eq!(arrival(MonsterKind::Villager), Some(13));
+        assert_eq!(arrival(MonsterKind::StrayDog), Some(15));
+        let mut rng = GameRng::seeded(2);
+        for _ in 0..50 {
+            let before = Waves::at(14, &[0, 11]).random_group(&mut rng);
+            assert!(!before.contains(MonsterKind::StrayDog));
+            let first = Waves::at(15, &[0, 11]).random_group(&mut rng);
+            assert!(first.contains(MonsterKind::StrayDog));
+        }
+    }
 }
