@@ -4,6 +4,9 @@
 //! off a fair distance and is stunned for a moment. The castle flashes and shakes when hit,
 //! and the run ends when its health reaches zero.
 //!
+//! The castle can be upgraded: more HP, and thorns that hurt monsters running into it. A
+//! repair, bought in the shop, heals it.
+//!
 //! Friendly ground units, such as knights and the player character, can't walk through the
 //! castle either. They're stopped at its wall and slide along it. Units that steer themselves
 //! use [`direction_around_castle`] to walk around it instead of into it.
@@ -14,10 +17,13 @@ use bevy::prelude::*;
 
 use crate::{
     GameState, GameSystems,
+    billboard::HitFlash,
     collision::{Collider, Collision, Side},
-    combat::{HitLanded, Projectile, Recovering},
+    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering},
     configure_game_systems,
     movement::Knockback,
+    shop::{Bought, Purchases, ShopItem},
+    upgrades::{Upgrade, level},
 };
 
 /// Radius of the castle cylinder. This is also its collision radius (see ADR 0002).
@@ -25,6 +31,13 @@ pub const CASTLE_RADIUS: f32 = 4.0;
 /// Height of the castle cylinder.
 pub const CASTLE_HEIGHT: f32 = 3.0;
 pub const CASTLE_MAX_HEALTH: f32 = 20.0;
+/// Each level of the HP upgrade adds this much maximum health, and heals as much.
+pub const CASTLE_HEALTH_PER_LEVEL: f32 = 5.0;
+/// Each level of the thorns upgrade adds this much damage to monsters running into the
+/// castle. Without the upgrade, they take none.
+pub const THORNS_DAMAGE_PER_LEVEL: f32 = 1.0;
+/// How much health a repair restores, up to the maximum.
+pub const REPAIR_AMOUNT: f32 = 5.0;
 /// Damage a monster deals to the castle when it runs into it.
 pub const MONSTER_CASTLE_DAMAGE: f32 = 1.0;
 /// How far the castle pushes a monster that runs into it, in world units.
@@ -90,12 +103,17 @@ impl Plugin for CastlePlugin {
         configure_game_systems(app);
         app.add_message::<Collision>()
             .add_message::<HitLanded>()
+            .add_message::<MonsterKilled>()
+            .add_message::<Bought>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
             .add_systems(OnEnter(GameState::Playing), repair_castle)
             .add_systems(
                 Update,
                 (
                     resolve_castle_hits.in_set(GameSystems::ResolveCollisions),
+                    (upgrade_castle_health, repair_with_purchases)
+                        .chain()
+                        .in_set(GameSystems::Spawn),
                     // Outside of the game's system sets, so that the last hit's flash and
                     // shake still finish on the game over screen.
                     show_castle_hits.after(GameSystems::ResolveCollisions),
@@ -153,11 +171,42 @@ fn model_transform(offset: Vec3) -> Transform {
     Transform::from_translation(Vec3::Y * CASTLE_HEIGHT / 2.0 + offset)
 }
 
-/// Restores the castle to full health at the start of every run.
+/// Restores the castle to its starting health at the start of every run. Upgrades start
+/// over with each run, too.
 fn repair_castle(mut commands: Commands, mut castles: Query<(Entity, &mut CastleHealth)>) {
     for (castle, mut health) in &mut castles {
+        health.max = CASTLE_MAX_HEALTH;
         health.current = health.max;
         commands.entity(castle).remove::<CastleHit>();
+    }
+}
+
+/// Gives the castle the maximum health of the current HP upgrade level. Raising it heals the
+/// castle by as much.
+fn upgrade_castle_health(purchases: Option<Res<Purchases>>, mut castles: Query<&mut CastleHealth>) {
+    let max = CASTLE_MAX_HEALTH
+        + level(purchases.as_deref(), Upgrade::CastleHealth) as f32 * CASTLE_HEALTH_PER_LEVEL;
+    for mut health in &mut castles {
+        if health.max == max {
+            continue;
+        }
+        let gained = (max - health.max).max(0.0);
+        health.max = max;
+        health.current = (health.current + gained).min(max);
+    }
+}
+
+/// Heals the castle for every repair bought.
+fn repair_with_purchases(mut bought: MessageReader<Bought>, mut castles: Query<&mut CastleHealth>) {
+    let repairs = bought
+        .read()
+        .filter(|Bought(item)| *item == ShopItem::Repair)
+        .count();
+    if repairs == 0 {
+        return;
+    }
+    for mut health in &mut castles {
+        health.current = (health.current + repairs as f32 * REPAIR_AMOUNT).min(health.max);
     }
 }
 
@@ -165,17 +214,30 @@ fn resolve_castle_hits(
     mut commands: Commands,
     mut collisions: MessageReader<Collision>,
     mut castles: Query<(&Transform, &mut CastleHealth), With<Castle>>,
-    mut monsters: Query<(&Transform, &mut Knockback), Without<Castle>>,
+    mut monsters: Query<(&Transform, &mut Knockback, Option<&mut Health>), Without<Castle>>,
     mut next_state: ResMut<NextState<GameState>>,
     mut hits: MessageWriter<HitLanded>,
+    mut killed: MessageWriter<MonsterKilled>,
+    purchases: Option<Res<Purchases>>,
 ) {
+    let thorns =
+        level(purchases.as_deref(), Upgrade::CastleThorns) as f32 * THORNS_DAMAGE_PER_LEVEL;
     for collision in collisions.read() {
         let Ok((castle_transform, mut health)) = castles.get_mut(collision.player) else {
             continue;
         };
-        let Ok((monster_transform, mut knockback)) = monsters.get_mut(collision.monster) else {
+        let Ok((monster_transform, mut knockback, monster_health)) =
+            monsters.get_mut(collision.monster)
+        else {
             continue;
         };
+        if monster_health
+            .as_ref()
+            .is_some_and(|health| health.0 <= 0.0)
+        {
+            // Already killed by someone else this frame.
+            continue;
+        }
 
         let direction = (monster_transform.translation - castle_transform.translation)
             .with_y(0.0)
@@ -194,6 +256,24 @@ fn resolve_castle_hits(
         });
         if health.current <= 0.0 {
             next_state.set(GameState::GameOver);
+        }
+
+        // Thorns hurt the monster, and can kill it like any other blow.
+        if let Some(mut monster_health) = monster_health
+            && thorns > 0.0
+        {
+            monster_health.0 -= thorns;
+            if monster_health.0 <= 0.0 {
+                commands.entity(collision.monster).despawn();
+                killed.write(MonsterKilled {
+                    position: monster_transform.translation,
+                    direction,
+                });
+            } else {
+                commands
+                    .entity(collision.monster)
+                    .insert(HitFlash::default());
+            }
         }
     }
 }
@@ -373,7 +453,7 @@ mod tests {
         collision::CollisionPlugin,
         combat::CombatPlugin,
         knights::knight,
-        monsters::{MonstersPlugin, monster},
+        monsters::{MONSTER_HEALTH, MonstersPlugin, monster},
         movement::{Knockback, MovementPlugin},
         player::{PLAYER_RADIUS, Player, PlayerPlugin},
     };
@@ -457,6 +537,119 @@ mod tests {
             "the castle doesn't move"
         );
         assert!(app.world().get::<CastleHit>(castle).is_some());
+    }
+
+    fn set_level(app: &mut App, upgrade: Upgrade, level: u32) {
+        let mut purchases = app
+            .world_mut()
+            .remove_resource::<Purchases>()
+            .unwrap_or_default();
+        purchases.set_bought(upgrade, level);
+        app.insert_resource(purchases);
+    }
+
+    fn set_health(app: &mut App, current: f32) {
+        let castle = castle(app);
+        app.world_mut()
+            .get_mut::<CastleHealth>(castle)
+            .unwrap()
+            .current = current;
+    }
+
+    fn max_health(app: &mut App) -> f32 {
+        let castle = castle(app);
+        app.world().get::<CastleHealth>(castle).unwrap().max
+    }
+
+    fn monster_health(app: &App, monster: Entity) -> Option<f32> {
+        app.world().get::<Health>(monster).map(|health| health.0)
+    }
+
+    #[test]
+    fn hp_upgrades_raise_the_maximum_and_heal_as_much() {
+        let mut app = app();
+        set_health(&mut app, 10.0);
+
+        set_level(&mut app, Upgrade::CastleHealth, 2);
+        app.update();
+
+        assert_eq!(
+            max_health(&mut app),
+            CASTLE_MAX_HEALTH + 2.0 * CASTLE_HEALTH_PER_LEVEL
+        );
+        assert_eq!(health(&mut app), 10.0 + 2.0 * CASTLE_HEALTH_PER_LEVEL);
+    }
+
+    #[test]
+    fn without_thorns_monsters_hitting_the_castle_are_unharmed() {
+        let mut app = app();
+        let monster = spawn_monster_at_wall(&mut app);
+        app.update();
+
+        assert_eq!(monster_health(&app, monster), Some(MONSTER_HEALTH));
+    }
+
+    #[test]
+    fn thorns_hurt_monsters_hitting_the_castle() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::CastleThorns, 1);
+        let monster = spawn_monster_at_wall(&mut app);
+        app.update();
+
+        assert_eq!(
+            monster_health(&app, monster),
+            Some(MONSTER_HEALTH - THORNS_DAMAGE_PER_LEVEL)
+        );
+    }
+
+    #[test]
+    fn thorns_can_kill() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::CastleThorns, MONSTER_HEALTH as u32);
+        let monster = spawn_monster_at_wall(&mut app);
+        app.update();
+
+        assert!(app.world().get_entity(monster).is_err());
+        let kills: Vec<_> = app
+            .world()
+            .resource::<Messages<MonsterKilled>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        assert_eq!(kills.len(), 1, "it drops its coin like any other");
+        assert!(kills[0].direction.x > 0.9, "knocked away from the castle");
+    }
+
+    #[test]
+    fn repairs_heal_the_castle_up_to_its_maximum() {
+        let mut app = app();
+        set_health(&mut app, 10.0);
+        app.world_mut().write_message(Bought(ShopItem::Repair));
+        app.update();
+        assert_eq!(health(&mut app), 10.0 + REPAIR_AMOUNT);
+
+        for _ in 0..10 {
+            app.world_mut().write_message(Bought(ShopItem::Repair));
+        }
+        app.update();
+        assert_eq!(health(&mut app), CASTLE_MAX_HEALTH);
+    }
+
+    #[test]
+    fn a_new_run_starts_with_the_starting_health() {
+        let mut app = app();
+        set_level(&mut app, Upgrade::CastleHealth, 3);
+        app.update();
+        app.insert_resource(Purchases::default());
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+
+        assert_eq!(max_health(&mut app), CASTLE_MAX_HEALTH);
+        assert_eq!(health(&mut app), CASTLE_MAX_HEALTH);
     }
 
     #[test]

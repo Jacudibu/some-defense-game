@@ -17,21 +17,22 @@ Each button buys one more unit of a type: knights, archers and collectors. New u
 
 ### Upgrades
 
-Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of a unit type, for every unit of that type, including ones bought later:
+Upgrade buttons sit next to the unit buttons. Each upgrade improves one stat of a unit type, for every unit of that type, including ones bought later, or of the player character or the castle:
 
-| Unit | Upgrades |
+| Who | Upgrades |
 |---|---|
+| Player character | Movement speed, coin magnet |
+| Castle | HP (more maximum HP, and heals as much), thorns (monsters that hit the castle take damage, starting at 1) |
 | Knight | Movement speed, damage |
 | Archer | Fire rate, damage |
 | Collector | Movement speed, inventory size |
-| Player character | Movement speed, coin magnet |
+
+The castle can also be **repaired**: each repair heals some HP, up to its maximum. Repairs get more expensive like everything else, and can't be bought while the castle is at full health.
 
 Planned for later:
 
 | Upgrade | Effect |
 |---|---|
-| Castle HP | More castle HP |
-| Thorns | Monsters that hit the castle take damage (starting at 1) |
 | Unit unlocks | Make a new unit type available to buy (milestone 3) |
 
 ### Prices

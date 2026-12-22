@@ -17,12 +17,13 @@ use rand::RngExt;
 use crate::{
     GameState, GameSystems,
     archers::random_archer,
+    castle::CastleHealth,
     collectors::collector,
     configure_game_systems,
     gold::Gold,
     knights::{GATE_COUNT, gate_position, knight},
     random::GameRng,
-    upgrades::Upgrade,
+    upgrades::{Upgrade, UpgradeOwner},
 };
 
 /// How steeply prices rise: the price of the n-th purchase of an item is its base price
@@ -80,11 +81,16 @@ impl UnitKind {
     }
 }
 
-/// Something the shop sells: a unit, or a level of an upgrade.
+/// The price of the first castle repair.
+pub const REPAIR_BASE_PRICE: u32 = 5;
+
+/// Something the shop sells: a unit, a level of an upgrade, or a castle repair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ShopItem {
     Unit(UnitKind),
     Upgrade(Upgrade),
+    /// Heals the castle. It can't be bought while the castle is at full health.
+    Repair,
 }
 
 impl From<UnitKind> for ShopItem {
@@ -105,6 +111,7 @@ impl ShopItem {
         match self {
             ShopItem::Unit(kind) => kind.base_price(),
             ShopItem::Upgrade(upgrade) => upgrade.base_price(),
+            ShopItem::Repair => REPAIR_BASE_PRICE,
         }
     }
 }
@@ -141,6 +148,11 @@ impl Purchases {
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Purchase(pub ShopItem);
 
+/// Something was bought, for systems that react to purchases, such as the castle healing
+/// when it's repaired.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bought(pub ShopItem);
+
 /// A shop button and what it buys.
 #[derive(Component, Debug)]
 pub struct ShopButton(pub ShopItem);
@@ -151,6 +163,7 @@ impl Plugin for ShopPlugin {
     fn build(&self, app: &mut App) {
         configure_game_systems(app);
         app.add_message::<Purchase>()
+            .add_message::<Bought>()
             .init_resource::<Purchases>()
             .add_systems(Startup, spawn_shop)
             .add_systems(OnEnter(GameState::Playing), reset_purchases)
@@ -198,14 +211,18 @@ fn buy(
     mut gold: ResMut<Gold>,
     mut purchases: ResMut<Purchases>,
     mut rng: ResMut<GameRng>,
+    castles: Query<&CastleHealth>,
+    mut bought: MessageWriter<Bought>,
 ) {
+    let castle_repairable = can_repair(&castles);
     for Purchase(item) in requests.read().copied() {
         let price = purchases.price(item);
-        if gold.0 < price {
+        if gold.0 < price || (item == ShopItem::Repair && !castle_repairable) {
             continue;
         }
         gold.0 -= price;
         *purchases.0.entry(item).or_default() += 1;
+        bought.write(Bought(item));
         let ShopItem::Unit(kind) = item else {
             continue;
         };
@@ -240,16 +257,19 @@ fn spawn_shop(mut commands: Commands) {
             },
         ))
         .with_children(|shop| {
-            // The player character's column first, then one per unit type.
-            let columns = [None].into_iter().chain(UnitKind::ALL.map(Some));
-            for unit in columns {
+            for owner in UpgradeOwner::ALL {
                 let upgrades = Upgrade::ALL
                     .into_iter()
-                    .filter(|upgrade| upgrade.unit() == unit)
+                    .filter(|upgrade| upgrade.owner() == owner)
                     .map(ShopItem::Upgrade);
-                // Upgrades on top, so the unit buttons stay in one row at the bottom.
-                let items: Vec<ShopItem> = upgrades.chain(unit.map(ShopItem::Unit)).collect();
-                let name = unit.map_or("Player", UnitKind::name);
+                // Upgrades on top, so units and the repair stay in one row at the bottom.
+                let bottom = match owner {
+                    UpgradeOwner::Player => None,
+                    UpgradeOwner::Castle => Some(ShopItem::Repair),
+                    UpgradeOwner::Unit(kind) => Some(ShopItem::Unit(kind)),
+                };
+                let items: Vec<ShopItem> = upgrades.chain(bottom).collect();
+                let name = owner.name();
                 shop.spawn((
                     Name::new(format!("{name} column")),
                     Node {
@@ -284,7 +304,8 @@ fn spawn_shop(mut commands: Commands) {
 fn button_name(item: ShopItem) -> String {
     match item {
         ShopItem::Unit(kind) => kind.name().to_string(),
-        ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.owner_name(), upgrade.name()),
+        ShopItem::Upgrade(upgrade) => format!("{} {}", upgrade.owner().name(), upgrade.name()),
+        ShopItem::Repair => "Castle repair".to_string(),
     }
 }
 
@@ -295,10 +316,17 @@ fn button_label(item: ShopItem, bought: u32, price: u32) -> String {
         ShopItem::Upgrade(upgrade) => {
             format!("{} lv. {}: {} gold", upgrade.name(), bought + 1, price)
         }
+        ShopItem::Repair => format!("Repair +{}: {} gold", crate::castle::REPAIR_AMOUNT, price),
     }
 }
 
-/// Shows each button's current price, and disables the buttons the player can't afford.
+/// Whether the castle is damaged, so a repair would help.
+fn can_repair(castles: &Query<&CastleHealth>) -> bool {
+    castles.iter().any(|health| health.current < health.max)
+}
+
+/// Shows each button's current price, and disables the buttons the player can't afford, and
+/// the repair button while the castle is at full health.
 fn update_shop_buttons(
     mut commands: Commands,
     gold: Res<Gold>,
@@ -311,14 +339,17 @@ fn update_shop_buttons(
         Has<InteractionDisabled>,
     )>,
     mut texts: Query<(&mut Text, &mut TextColor)>,
+    castles: Query<&CastleHealth>,
+    changed_castles: Query<(), Changed<CastleHealth>>,
 ) {
-    if !gold.is_changed() && !purchases.is_changed() {
+    if !gold.is_changed() && !purchases.is_changed() && changed_castles.is_empty() {
         return;
     }
+    let castle_repairable = can_repair(&castles);
     for (button, shop_button, children, mut background, disabled) in &mut buttons {
         let item = shop_button.0;
         let price = purchases.price(item);
-        let affordable = gold.0 >= price;
+        let affordable = gold.0 >= price && (item != ShopItem::Repair || castle_repairable);
 
         if affordable && disabled {
             commands.entity(button).remove::<InteractionDisabled>();
@@ -381,6 +412,7 @@ mod tests {
         app.update();
     }
 
+    /// A button's text, and whether it's disabled.
     fn button_text(app: &mut App, item: impl Into<ShopItem>) -> (String, bool) {
         let item = item.into();
         let (children, disabled) = app
@@ -546,5 +578,48 @@ mod tests {
             "upgrades are gone"
         );
         assert_eq!(count::<With<Knight>>(&mut app), 0, "bought units are gone");
+    }
+
+    fn spawn_castle_with_health(app: &mut App, current: f32) {
+        app.world_mut().spawn(CastleHealth {
+            current,
+            max: crate::castle::CASTLE_MAX_HEALTH,
+        });
+    }
+
+    #[test]
+    fn a_damaged_castle_can_be_repaired() {
+        let mut app = app();
+        spawn_castle_with_health(&mut app, 5.0);
+        set_gold(&mut app, 100);
+        app.update();
+        assert!(
+            !button_text(&mut app, ShopItem::Repair).1,
+            "the button is usable"
+        );
+
+        request(&mut app, ShopItem::Repair);
+
+        assert_eq!(gold(&app), 100 - REPAIR_BASE_PRICE);
+        assert_eq!(
+            app.world().resource::<Purchases>().bought(ShopItem::Repair),
+            1
+        );
+    }
+
+    #[test]
+    fn a_castle_at_full_health_cant_be_repaired() {
+        let mut app = app();
+        spawn_castle_with_health(&mut app, crate::castle::CASTLE_MAX_HEALTH);
+        set_gold(&mut app, 100);
+        app.update();
+        assert!(
+            button_text(&mut app, ShopItem::Repair).1,
+            "the button is disabled"
+        );
+
+        request(&mut app, ShopItem::Repair);
+
+        assert_eq!(gold(&app), 100, "no gold spent");
     }
 }

@@ -1,13 +1,40 @@
 //! Upgrades (see `docs/gdd/economy.md`): each one improves one stat of a unit type, for all
 //! units of that type, including ones bought later.
 //!
-//! Most upgrades improve a unit type; some improve the player character.
+//! Most upgrades improve a unit type; some improve the player character or the castle.
 //!
 //! An upgrade's level is how often it was bought this run, so the shop's [`Purchases`]
 //! keep track of it, and levels reset with a new run like unit prices do. Unit modules read
 //! the levels with [`level`] and apply them to their own stats.
 
 use crate::shop::{Purchases, UnitKind};
+
+/// Who an upgrade improves. The shop has a column for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UpgradeOwner {
+    Player,
+    Castle,
+    Unit(UnitKind),
+}
+
+impl UpgradeOwner {
+    /// Every owner, in the order of the shop's columns.
+    pub const ALL: [UpgradeOwner; 5] = [
+        UpgradeOwner::Player,
+        UpgradeOwner::Castle,
+        UpgradeOwner::Unit(UnitKind::Knight),
+        UpgradeOwner::Unit(UnitKind::Archer),
+        UpgradeOwner::Unit(UnitKind::Collector),
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            UpgradeOwner::Player => "Player",
+            UpgradeOwner::Castle => "Castle",
+            UpgradeOwner::Unit(kind) => kind.name(),
+        }
+    }
+}
 
 /// An upgrade the player can buy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,12 +47,16 @@ pub enum Upgrade {
     CollectorCapacity,
     PlayerSpeed,
     PlayerMagnet,
+    CastleHealth,
+    CastleThorns,
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 8] = [
+    pub const ALL: [Upgrade; 10] = [
         Upgrade::PlayerSpeed,
         Upgrade::PlayerMagnet,
+        Upgrade::CastleHealth,
+        Upgrade::CastleThorns,
         Upgrade::KnightSpeed,
         Upgrade::KnightDamage,
         Upgrade::ArcherFireRate,
@@ -34,19 +65,17 @@ impl Upgrade {
         Upgrade::CollectorCapacity,
     ];
 
-    /// The unit type it improves, or `None` for the player character.
-    pub fn unit(self) -> Option<UnitKind> {
+    /// Who it improves.
+    pub fn owner(self) -> UpgradeOwner {
         match self {
-            Upgrade::KnightSpeed | Upgrade::KnightDamage => Some(UnitKind::Knight),
-            Upgrade::ArcherFireRate | Upgrade::ArcherDamage => Some(UnitKind::Archer),
-            Upgrade::CollectorSpeed | Upgrade::CollectorCapacity => Some(UnitKind::Collector),
-            Upgrade::PlayerSpeed | Upgrade::PlayerMagnet => None,
+            Upgrade::KnightSpeed | Upgrade::KnightDamage => UpgradeOwner::Unit(UnitKind::Knight),
+            Upgrade::ArcherFireRate | Upgrade::ArcherDamage => UpgradeOwner::Unit(UnitKind::Archer),
+            Upgrade::CollectorSpeed | Upgrade::CollectorCapacity => {
+                UpgradeOwner::Unit(UnitKind::Collector)
+            }
+            Upgrade::PlayerSpeed | Upgrade::PlayerMagnet => UpgradeOwner::Player,
+            Upgrade::CastleHealth | Upgrade::CastleThorns => UpgradeOwner::Castle,
         }
-    }
-
-    /// Who it improves, as shown in the shop.
-    pub fn owner_name(self) -> &'static str {
-        self.unit().map_or("Player", UnitKind::name)
     }
 
     /// The stat it improves.
@@ -57,6 +86,8 @@ impl Upgrade {
             Upgrade::ArcherFireRate => "Fire rate",
             Upgrade::CollectorCapacity => "Capacity",
             Upgrade::PlayerMagnet => "Magnet",
+            Upgrade::CastleHealth => "HP",
+            Upgrade::CastleThorns => "Thorns",
         }
     }
 
@@ -71,6 +102,8 @@ impl Upgrade {
             Upgrade::CollectorCapacity => 10,
             Upgrade::PlayerSpeed => 8,
             Upgrade::PlayerMagnet => 10,
+            Upgrade::CastleHealth => 10,
+            Upgrade::CastleThorns => 15,
         }
     }
 }

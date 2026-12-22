@@ -14,3 +14,5 @@ opt-level = 3
 [workspace.lints.clippy]
 # Bevy system parameters such as queries are long types by nature.
 type_complexity = "allow"
+# Bevy systems take one parameter per resource, query and message they use.
+too_many_arguments = "allow"
