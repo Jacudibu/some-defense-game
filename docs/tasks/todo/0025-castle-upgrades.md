@@ -1,4 +1,4 @@
-# 0026. Castle upgrades: HP and thorns
+# 0025. Castle upgrades: HP and thorns
 
 ## Goal
 The castle itself can be upgraded: more HP, and thorns that hurt monsters hitting it.

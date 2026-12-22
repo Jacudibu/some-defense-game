@@ -62,8 +62,8 @@ Not part of a milestone. Pick them up whenever they fit.
 - 0022 A sound of its own for castle hits (needs a sound file)
 - 0023 A sound when collectors unload
 - 0024 A cap on stuck arrows
-- 0026 Castle upgrades: HP and thorns
-- 0027 Keyboard shortcuts for upgrades
+- 0025 Castle upgrades: HP and thorns
+- 0026 Keyboard shortcuts for upgrades
 
 ### Milestone 3: More units
 

@@ -1,4 +1,4 @@
-# 0027. Keyboard shortcuts for upgrades
+# 0026. Keyboard shortcuts for upgrades
 
 ## Goal
 Upgrades can be bought from the keyboard, like units, so the player doesn't have to stop steering to click.
