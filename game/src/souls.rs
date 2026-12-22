@@ -270,6 +270,7 @@ mod tests {
             position,
             direction: Vec3::ZERO,
             souls: 1,
+            killer: Entity::PLACEHOLDER,
         });
         app.update();
         settle(app);
@@ -310,6 +311,7 @@ mod tests {
             position: Vec3::ZERO,
             direction: Vec3::X,
             souls: 3,
+            killer: Entity::PLACEHOLDER,
         });
         app.update();
 
@@ -462,6 +464,7 @@ mod tests {
             position,
             direction: Vec3::X,
             souls: 1,
+            killer: Entity::PLACEHOLDER,
         });
         app.update();
         assert_eq!(bouncing(&mut app), 1);
@@ -498,6 +501,7 @@ mod tests {
             position,
             direction: Vec3::ZERO,
             souls: 1,
+            killer: Entity::PLACEHOLDER,
         });
         app.update();
         app.update();
@@ -526,6 +530,7 @@ mod tests {
             position,
             direction: Vec3::ZERO,
             souls: 1,
+            killer: Entity::PLACEHOLDER,
         });
         app.update();
         app.update();

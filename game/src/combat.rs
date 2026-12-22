@@ -54,6 +54,14 @@ impl Recovering {
 #[derive(Component, Debug, Default)]
 pub struct Projectile;
 
+/// Who threw a projectile, and gets the credit for its kills.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThrownBy(pub Entity);
+
+/// How many monsters a defender has killed this run.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Kills(pub u32);
+
 /// Something was hit, such as a monster by a death knight or a bone, or the castle by a
 /// monster.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -69,6 +77,8 @@ pub struct MonsterKilled {
     pub direction: Vec3,
     /// How many souls it drops.
     pub souls: u32,
+    /// Who gets the credit. For a projectile, that's whoever threw it.
+    pub killer: Entity,
 }
 
 /// How many souls a monster of `kind` drops. Monsters without a kind drop one.
@@ -86,7 +96,10 @@ impl Plugin for CombatPlugin {
             .add_systems(Update, tick_recovery.in_set(GameSystems::Move))
             .add_systems(
                 Update,
-                resolve_collisions.in_set(GameSystems::ResolveCollisions),
+                (
+                    resolve_collisions.in_set(GameSystems::ResolveCollisions),
+                    count_kills.after(GameSystems::ResolveCollisions),
+                ),
             );
     }
 }
@@ -103,6 +116,7 @@ fn resolve_collisions(
             Option<&mut Knockback>,
             Option<&Velocity>,
             Has<Projectile>,
+            Option<&ThrownBy>,
         ),
         Without<Health>,
     >,
@@ -123,7 +137,7 @@ fn resolve_collisions(
         if attacked.contains(&collision.player) {
             continue;
         }
-        let Ok((transform, power, damage, recovery, knockback, velocity, is_projectile)) =
+        let Ok((transform, power, damage, recovery, knockback, velocity, is_projectile, thrown_by)) =
             attackers.get_mut(collision.player)
         else {
             continue;
@@ -172,11 +186,21 @@ fn resolve_collisions(
                 position: monster_transform.translation,
                 direction,
                 souls: souls_dropped(kind),
+                killer: thrown_by.map_or(collision.player, |thrown_by| thrown_by.0),
             });
         } else {
             commands
                 .entity(collision.monster)
                 .insert(HitFlash::default());
+        }
+    }
+}
+
+/// Adds each kill to its killer's count.
+fn count_kills(mut killed: MessageReader<MonsterKilled>, mut killers: Query<&mut Kills>) {
+    for kill in killed.read() {
+        if let Ok(mut kills) = killers.get_mut(kill.killer) {
+            kills.0 += 1;
         }
     }
 }
@@ -343,7 +367,7 @@ mod tests {
     #[test]
     fn monsters_die_at_zero_health() {
         let mut app = app();
-        spawn_death_knight(&mut app, 0.0);
+        let death_knight = spawn_death_knight(&mut app, 0.0);
         let monster = spawn_monster(&mut app, 0.5, 1.0);
 
         app.update();
@@ -355,6 +379,7 @@ mod tests {
                 position: Vec3::new(0.5, 0.0, 0.0),
                 direction: Vec3::X,
                 souls: 1,
+                killer: death_knight,
             }]
         );
     }
@@ -378,12 +403,23 @@ mod tests {
     #[test]
     fn a_monster_hit_by_two_death_knights_at_once_dies_only_once() {
         let mut app = app();
-        spawn_death_knight(&mut app, 0.0);
-        spawn_death_knight(&mut app, 1.0);
+        let death_knights = [0.0, 1.0].map(|x| {
+            let death_knight = spawn_death_knight(&mut app, x);
+            app.world_mut()
+                .entity_mut(death_knight)
+                .insert(Kills::default());
+            death_knight
+        });
         spawn_monster(&mut app, 0.5, 1.0);
 
         app.update();
 
         assert_eq!(app.world().resource::<Killed>().0.len(), 1);
+        let kills = death_knights.map(|entity| app.world().get::<Kills>(entity).unwrap().0);
+        assert_eq!(
+            kills.iter().sum::<u32>(),
+            1,
+            "one of them scores it: {kills:?}"
+        );
     }
 }

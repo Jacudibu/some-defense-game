@@ -10,7 +10,7 @@ use crate::{
     Unit,
     billboard::Billboard,
     castle::MONSTER_CASTLE_DAMAGE,
-    combat::{Damage, Health},
+    combat::{Damage, Health, Kills},
     death_knights::{DEATH_KNIGHT_SPEED, DeathKnight, death_knight_speed_factor},
     ghosts::{Ghost, ghost_speed},
     identities::DEFENDERS,
@@ -182,10 +182,11 @@ fn describe(
         Option<&Damage>,
         Option<&Ghost>,
         Option<&MonsterKind>,
+        Option<&Kills>,
     )>,
 ) -> Option<String> {
     let identity = identities.get(unit).ok()?;
-    let (health, damage, ghost, monster_kind) = stats.get(unit).ok()?;
+    let (health, damage, ghost, monster_kind, kills) = stats.get(unit).ok()?;
     let definition = monster_kind.map(|kind| kind.definition());
     let (player, death_knight, skeleton_archer, _, monster) = kinds.get(unit).ok()?;
     let mut lines = vec![
@@ -242,6 +243,10 @@ fn describe(
             ghost.carrying, ghost.capacity
         ));
     }
+    // Only defenders that fight count their kills.
+    if let Some(kills) = kills {
+        lines.push(format!("Kills: {}", kills.0));
+    }
     Some(lines.join("\n"))
 }
 
@@ -262,6 +267,7 @@ fn show_hovered_unit(
         Option<&Damage>,
         Option<&Ghost>,
         Option<&MonsterKind>,
+        Option<&Kills>,
     )>,
     mut panels: Query<(&mut Text, &mut Node), With<UnitInfoPanel>>,
 ) {
@@ -446,6 +452,26 @@ mod tests {
         assert!(text.contains("\nBlue slime\n"), "{text}");
         assert!(text.contains("HP: 1 / 7"), "{text}");
         assert!(text.contains("Drops: 3 souls"), "{text}");
+    }
+
+    #[test]
+    fn fighting_defenders_show_their_kills_and_ghosts_dont() {
+        let mut app = app();
+        let death_knight = app.world_mut().spawn(death_knight(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.update();
+        assert!(panel(&mut app).0.contains("Kills: 0"));
+
+        app.world_mut().get_mut::<Kills>(death_knight).unwrap().0 = 12;
+        // Without a window, the mouse hovers nothing, which clears it every frame.
+        app.insert_resource(HoveredUnit(Some(death_knight)));
+        app.update();
+        assert!(panel(&mut app).0.contains("Kills: 12"));
+
+        let ghost = app.world_mut().spawn(crate::ghosts::ghost(Vec3::ZERO)).id();
+        app.insert_resource(HoveredUnit(Some(ghost)));
+        app.update();
+        assert!(!panel(&mut app).0.contains("Kills"));
     }
 
     #[test]

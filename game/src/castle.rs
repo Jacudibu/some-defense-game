@@ -19,7 +19,7 @@ use crate::{
     GameState, GameSystems,
     billboard::HitFlash,
     collision::{Collider, Collision, Side},
-    combat::{Health, HitLanded, MonsterKilled, Projectile, Recovering, souls_dropped},
+    combat::{Health, HitLanded, Kills, MonsterKilled, Projectile, Recovering, souls_dropped},
     configure_game_systems,
     monster_kinds::MonsterKind,
     movement::Knockback,
@@ -107,7 +107,7 @@ impl Plugin for CastlePlugin {
             .add_message::<MonsterKilled>()
             .add_message::<Bought>()
             .add_systems(Startup, (spawn_castle, spawn_health_bar))
-            .add_systems(OnEnter(GameState::Playing), repair_castle)
+            .add_systems(OnEnter(GameState::Playing), reset_castle)
             .add_systems(
                 Update,
                 (
@@ -146,6 +146,7 @@ fn spawn_castle(
         .spawn((
             Name::new("Castle"),
             Castle,
+            Kills::default(),
             Collider {
                 radius: CASTLE_RADIUS,
                 height: CASTLE_HEIGHT,
@@ -172,10 +173,14 @@ fn model_transform(offset: Vec3) -> Transform {
     Transform::from_translation(Vec3::Y * CASTLE_HEIGHT / 2.0 + offset)
 }
 
-/// Restores the castle to its starting health at the start of every run. Upgrades start
-/// over with each run, too.
-fn repair_castle(mut commands: Commands, mut castles: Query<(Entity, &mut CastleHealth)>) {
-    for (castle, mut health) in &mut castles {
+/// Restores the castle to its starting health at the start of every run, and forgets its
+/// kills. Upgrades start over with each run, too.
+fn reset_castle(
+    mut commands: Commands,
+    mut castles: Query<(Entity, &mut CastleHealth, &mut Kills)>,
+) {
+    for (castle, mut health, mut kills) in &mut castles {
+        *kills = Kills::default();
         health.max = CASTLE_MAX_HEALTH;
         health.current = health.max;
         commands.entity(castle).remove::<CastleHit>();
@@ -278,6 +283,7 @@ fn resolve_castle_hits(
                     position: monster_transform.translation,
                     direction,
                     souls: souls_dropped(kind),
+                    killer: collision.player,
                 });
             } else {
                 commands
@@ -632,6 +638,26 @@ mod tests {
             .collect();
         assert_eq!(kills.len(), 1, "it drops its soul like any other");
         assert!(kills[0].direction.x > 0.9, "knocked away from the castle");
+        assert!(
+            app.world().get::<Castle>(kills[0].killer).is_some(),
+            "credited to the castle"
+        );
+    }
+
+    #[test]
+    fn a_new_run_forgets_the_castles_kills() {
+        let mut app = app();
+        let castle = castle(&mut app);
+        app.world_mut().get_mut::<Kills>(castle).unwrap().0 = 5;
+
+        for state in [GameState::GameOver, GameState::Playing] {
+            app.world_mut()
+                .resource_mut::<NextState<GameState>>()
+                .set(state);
+            app.update();
+        }
+
+        assert_eq!(app.world().get::<Kills>(castle), Some(&Kills(0)));
     }
 
     #[test]

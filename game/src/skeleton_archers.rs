@@ -18,7 +18,7 @@ use crate::{
     billboard::{Pose, UnitAppearance},
     castle::{CASTLE_HEIGHT, CASTLE_RADIUS},
     collision::{Collider, Side},
-    combat::{Damage, KnockbackPower, Projectile},
+    combat::{Damage, Kills, KnockbackPower, Projectile, ThrownBy},
     configure_game_systems,
     monsters::Monster,
     movement::Velocity,
@@ -124,6 +124,7 @@ pub fn skeleton_archer(angle: f32, direction: f32) -> impl Bundle {
         Unit,
         SkeletonArcher { angle, direction },
         Reload::ready(),
+        Kills::default(),
         RunScoped,
         Transform::from_translation(wall_position(angle)),
         UnitAppearance {
@@ -229,7 +230,7 @@ pub fn bone_damage(purchases: Option<&Purchases>) -> f32 {
 fn throw_bones(
     mut commands: Commands,
     time: Res<Time>,
-    mut skeleton_archers: Query<(&Transform, &mut Reload), With<SkeletonArcher>>,
+    mut skeleton_archers: Query<(Entity, &Transform, &mut Reload), With<SkeletonArcher>>,
     monsters: Query<(&Transform, Option<&Velocity>, Option<&Collider>), With<Monster>>,
     purchases: Option<Res<Purchases>>,
     mut rng: ResMut<GameRng>,
@@ -238,7 +239,7 @@ fn throw_bones(
     // A higher fire rate makes the next bone ready faster.
     let fire_rate = skeleton_archer_fire_rate_factor(purchases);
     let damage = bone_damage(purchases);
-    for (transform, mut reload) in &mut skeleton_archers {
+    for (thrower, transform, mut reload) in &mut skeleton_archers {
         if !reload.0.tick(time.delta().mul_f32(fire_rate)).is_finished() {
             continue;
         }
@@ -277,7 +278,10 @@ fn throw_bones(
             aim = middle + velocity.with_y(0.0) * time;
             time = flight_time(start, aim, speed);
         }
-        commands.spawn(bone(start, launch_velocity(start, aim, time), damage));
+        commands.spawn((
+            bone(start, launch_velocity(start, aim, time), damage),
+            ThrownBy(thrower),
+        ));
         let variation = rng.random_range(
             1.0 - SKELETON_ARCHER_FIRE_INTERVAL_VARIATION
                 ..=1.0 + SKELETON_ARCHER_FIRE_INTERVAL_VARIATION,
@@ -567,6 +571,26 @@ mod tests {
             "pushed along the flight: {push}"
         );
         assert!(app.world().get_entity(bone).is_err());
+    }
+
+    #[test]
+    fn a_bones_kill_counts_for_whoever_threw_it() {
+        let mut app = app();
+        app.add_plugins((MovementPlugin, CollisionPlugin, CombatPlugin));
+        let thrower = app.world_mut().spawn(skeleton_archer(0.0, 0.0)).id();
+        // Too far away to throw anything.
+        let other = app
+            .world_mut()
+            .spawn(skeleton_archer(std::f32::consts::PI, 0.0))
+            .id();
+        let monster = spawn_monster(&mut app, Vec3::new(12.0, 0.0, 0.0));
+        app.world_mut().get_mut::<Health>(monster).unwrap().0 = BONE_DAMAGE;
+
+        run_for(&mut app, Duration::from_secs(2));
+
+        assert!(app.world().get_entity(monster).is_err(), "it died");
+        assert_eq!(app.world().get::<Kills>(thrower), Some(&Kills(1)));
+        assert_eq!(app.world().get::<Kills>(other), Some(&Kills(0)));
     }
 
     #[test]
