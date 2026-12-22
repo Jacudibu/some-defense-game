@@ -92,6 +92,16 @@ Goal: a run starts with a chalk circle and grows into a castle, tier by tier, wi
 - 0044 Moving up is a big moment
 - 0045 Zooming out
 
+### Milestone 5: A growing castle
+
+Goal: smaller steps from the tower to the castle, each keeping what the last one built, and a clear role for every unit.
+
+- 0046 Room for archers
+- 0047 The keep
+- 0048 The castle and its towers
+- 0049 A word about new hires
+- 0050 Death knights
+
 ### Later milestones
 
 Not broken down into tasks yet, in the order we'd like to build them:

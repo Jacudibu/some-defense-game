@@ -16,8 +16,13 @@ The castle starts as a **ritual circle** and is fortified step by step. Nobody k
 | Ritual circle | Chalk, candles, a few skulls | Ghouls, ghosts | Slimes, beasts | Slime King |
 | Fortified circle | Bone palisade, standing stones | Skeleton archers, zombie squads | Villagers, stray dogs, maybe goblins | Angry mayor |
 | Tower | A crooked tower in the middle | More range for archers | Militia, adventurers, priests | A named hero |
-| Castle | Proper walls and gates | More archers, thorns | Paladins, a royal army | The King |
+| Keep | Low stone walls around the tower | Thorns, more health | Open | None |
+| Castle | High walls, gates, up to four corner towers | Death knights, room for more archers | Paladins, a royal army | The King |
 | Dark citadel | Spires and green fire | The big stuff | Giants, and whatever else is left | Open |
+
+Each tier **keeps what the last one built**, so the first crooked tower still stands in the middle of the castle. Not every tier makes archers stronger, and not every tier needs a boss: the smaller steps only cost souls.
+
+Once the castle stands, the player can add **corner towers**, up to four, one at a time. Each one has room for more archers.
 
 Until there are assets, each tier is built from simple shapes. Every tier stays round, because collisions only support cylinders (see [ADR 0002](../adr/0002-cylinder-collisions.md)).
 
@@ -78,5 +83,5 @@ A currency that carries over between runs and pays for permanent unlocks. The pl
 - [ ] Does the dark lord grow with the zoom, so the character stays visible?
 - [ ] How do sprites and the unit panel stay readable when zoomed far out?
 - [ ] What does infamy unlock?
-- [ ] Which tiers go between the fortified circle, the tower and the castle? Each step changes a lot at once, both in looks and in what it brings, so smaller steps in between would help. Not every step should make archers stronger, because they're already strong.
+- [ ] Do we need a step between the fortified circle and the tower, too, such as a wooden watchtower?
 - [ ] Is the early game fun without a ranged unit? Archers come with the fortified circle, after the Slime King.

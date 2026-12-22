@@ -5,7 +5,7 @@
 
 ## Summary
 
-Attackers drop souls when they die. The souls are collected and brought to the castle, and the player spends them on more units and on castle upgrades. There's no cap on units: the player can have as many as they can afford. Collecting souls is one more thing moving around on the plain, so the economy adds to the busy look on screen.
+Attackers drop souls when they die. The souls are collected and brought to the castle, and the player spends them on more units and on castle upgrades. There's no cap on units, except for skeleton archers: the player can have as many as they can afford. Collecting souls is one more thing moving around on the plain, so the economy adds to the busy look on screen.
 
 ## Spending
 
@@ -13,9 +13,9 @@ There are buttons on screen, and the player can buy from them **at any time**. T
 
 ### Units
 
-Each button buys one more unit of a type: ghouls, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (ghouls and ghosts). There is **no unit cap**. The only limit is how many souls the player has.
+Each button buys one more unit of a type: ghouls, skeleton archers and ghosts. New units appear inside or on top of the castle (skeleton archers) or at its gates (ghouls and ghosts). There is **no unit cap** for them, with one exception: the castle only has room for so many skeleton archers.
 
-*Idea:* skeleton archers could be the exception, with room for only so many of them. The castle's tier or its towers would set the limit, with up to four towers, one in each corner. That keeps bones from doing all the work, and makes ghouls the swarm.
+*Planned:* the castle's tier and its corner towers set how many archers there's room for (see [Progression](progression.md#castle-tiers)). That keeps bones from doing all the work, and makes ghouls the swarm.
 
 *Planned:* hiring the first unit of a kind shows a line about it. For ghouls: "Somehow, those guys started following you. But don't count on them to do the laundry or wash dishes for you."
 
