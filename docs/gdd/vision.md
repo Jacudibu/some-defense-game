@@ -20,7 +20,7 @@ This project is also a testbed: its purpose is to explore a workflow for buildin
 2. Defenders fight them automatically (see [Combat](combat.md)).
 3. Defeated attackers leave souls, which are collected and brought back to the castle (see [Economy](economy.md)).
 4. The player spends souls on more defenders and upgrades, at any time.
-5. Repeat. Each wave is harder than the last, and waves don't wait for each other: a new wave can arrive while the last one is still fighting.
+5. Repeat. Each wave is harder than the last, and waves don't wait for each other: a new wave can arrive while the last one is still fighting. Only after a boss wave, there's a longer break.
 6. As the castle grows, the camera zooms out and bigger enemies take notice (see [Progression](progression.md)).
 
 The run ends when the castle's HP reaches zero.

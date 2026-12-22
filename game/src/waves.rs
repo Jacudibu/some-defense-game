@@ -1,6 +1,7 @@
 //! Waves of monsters that get harder over time (see `docs/gdd/vision.md`).
 //!
-//! A new wave starts every [`WAVE_INTERVAL`], whether or not the last one is defeated.
+//! A new wave starts every [`WAVE_INTERVAL`], whether or not the last one is defeated. Only
+//! after a wave with a boss, there's a longer [`BOSS_BREAK`].
 //! Each wave's monsters appear one after another over [`SPAWN_DURATION`], at random points
 //! on a circle around everything the camera shows, so a wave closes in from all sides at once.
 //! The first few waves appear closer, right at the edges of the view, so a run starts quickly.
@@ -23,6 +24,9 @@ use crate::{
 
 /// Time from the start of one wave to the start of the next.
 pub const WAVE_INTERVAL: Duration = Duration::from_secs(20);
+/// Time from the start of a wave with a boss to the start of the next. Bosses are slow, so
+/// this leaves some time to fight them after they arrive.
+pub const BOSS_BREAK: Duration = Duration::from_secs(60);
 /// Time over which a wave's monsters appear.
 pub const SPAWN_DURATION: Duration = Duration::from_secs(5);
 /// The farthest from the castle that monsters appear. It's beyond the edge of any view, but
@@ -67,6 +71,15 @@ pub fn monsters_in_wave(wave: u32) -> u32 {
     2 + wave + wave * wave / 4
 }
 
+/// Time from the start of wave `wave` to the start of the next.
+pub fn time_after_wave(wave: u32) -> Duration {
+    if MonsterKind::bosses_of_wave(wave).next().is_some() {
+        BOSS_BREAK
+    } else {
+        WAVE_INTERVAL
+    }
+}
+
 /// Progress through the waves.
 #[derive(Resource, Debug)]
 pub struct Waves {
@@ -93,13 +106,18 @@ impl Default for Waves {
 }
 
 impl Waves {
-    /// Time until the next wave starts.
-    pub fn until_next(&self) -> Duration {
-        self.next_wave.remaining()
+    /// Time until the wave that is `ahead` waves after the current one starts. 1 is the next
+    /// wave.
+    pub fn time_until(&self, ahead: u32) -> Duration {
+        let between: Duration = (1..ahead)
+            .map(|ahead| time_after_wave(self.number + ahead))
+            .sum();
+        self.next_wave.remaining() + between
     }
 
     fn start_next_wave(&mut self) {
         self.number += 1;
+        self.next_wave.set_duration(time_after_wave(self.number));
         self.to_spawn += monsters_in_wave(self.number);
         self.bosses.extend(MonsterKind::bosses_of_wave(self.number));
         self.spawn_timer = Timer::new(SPAWN_DURATION / self.to_spawn, TimerMode::Repeating);
@@ -354,7 +372,14 @@ mod tests {
         assert_eq!(app.world().resource::<Waves>().number, wave - 1);
         assert_eq!(kings(&mut app), 0);
 
-        run_for(&mut app, WAVE_INTERVAL * 3);
+        // The next wave gives everyone time to deal with him.
+        run_for(&mut app, BOSS_BREAK - Duration::from_secs(1));
+        assert_eq!(app.world().resource::<Waves>().number, wave);
+        assert_eq!(kings(&mut app), 1);
+
+        run_for(&mut app, Duration::from_secs(2));
+        assert_eq!(app.world().resource::<Waves>().number, wave + 1);
+        run_for(&mut app, WAVE_INTERVAL);
         assert_eq!(app.world().resource::<Waves>().number, wave + 2);
         assert_eq!(kings(&mut app), 1);
     }

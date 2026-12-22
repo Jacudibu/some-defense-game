@@ -1,6 +1,6 @@
 //! A bar at the top of the screen that shows the next waves approaching (see
 //! `docs/gdd/progression.md`). Each wave is a marker that moves left, and starts when it
-//! reaches the left end. Waves with a boss have a bigger marker.
+//! reaches the left end. Waves with a boss have a bigger marker, and a longer gap behind them.
 
 use bevy::prelude::*;
 
@@ -10,7 +10,7 @@ use crate::{
     waves::{WAVE_INTERVAL, Waves},
 };
 
-/// How many waves the bar shows.
+/// How many waves the bar has room for, unless there's a longer break between them.
 pub const SHOWN_WAVES: u32 = 3;
 const BAR_WIDTH: f32 = 300.0;
 const BAR_HEIGHT: f32 = 6.0;
@@ -83,11 +83,12 @@ fn spawn_wave_bar(mut commands: Commands) {
         });
 }
 
-/// How far along the bar the wave `ahead` waves from now is, from 0 on the left to 1.
+/// How far along the bar the wave `ahead` waves from now is, from 0 on the left to 1. Waves
+/// beyond that aren't on the bar yet.
 fn marker_position(waves: &Waves, ahead: u32) -> f32 {
-    let intervals =
-        waves.until_next().div_duration_f32(WAVE_INTERVAL) + ahead.saturating_sub(1) as f32;
-    intervals / SHOWN_WAVES as f32
+    waves
+        .time_until(ahead)
+        .div_duration_f32(WAVE_INTERVAL * SHOWN_WAVES)
 }
 
 fn move_markers(
@@ -103,7 +104,13 @@ fn move_markers(
         } else {
             (MARKER_SIZE, MARKER_COLOR)
         };
-        node.left = Val::Percent(marker_position(&waves, marker.0) * 100.0);
+        let position = marker_position(&waves, marker.0);
+        node.display = if position <= 1.0 {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        node.left = Val::Percent(position * 100.0);
         node.margin = UiRect::left(Val::Px(-size / 2.0));
         node.top = Val::Px((BAR_HEIGHT - size) / 2.0);
         node.width = Val::Px(size);
@@ -120,7 +127,10 @@ fn move_markers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{random::GameRng, waves::WavesPlugin};
+    use crate::{
+        random::GameRng,
+        waves::{BOSS_BREAK, WavesPlugin},
+    };
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
@@ -192,5 +202,35 @@ mod tests {
         assert_eq!(markers[1].0, wave.to_string());
         assert_eq!(markers[1].2, BOSS_MARKER_SIZE);
         assert_eq!(markers[0].2, MARKER_SIZE);
+    }
+
+    #[test]
+    fn the_break_after_the_slime_king_shows_on_the_bar() {
+        let mut app = app();
+        let king = MonsterKind::SlimeKing.definition().first_wave;
+        let shown = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<&Node, With<WaveMarker>>()
+                .iter(app.world())
+                .filter(|node| node.display != Display::None)
+                .count()
+        };
+        app.world_mut().resource_mut::<Waves>().number = king - 1;
+        app.update();
+        let gap = |markers: &[(String, f32, f32)]| markers[1].1 - markers[0].1;
+        let expected = BOSS_BREAK.div_duration_f32(WAVE_INTERVAL * SHOWN_WAVES) * 100.0;
+        assert!((gap(&markers(&mut app)) - expected).abs() < 1e-2);
+        assert_eq!(
+            shown(&mut app),
+            1,
+            "the wave after him isn't on the bar yet"
+        );
+
+        while app.world().resource::<Waves>().number < king {
+            app.update();
+        }
+        app.update();
+        assert_eq!(shown(&mut app), 1, "now it is");
+        assert_eq!(markers(&mut app)[0].0, (king + 1).to_string());
     }
 }
