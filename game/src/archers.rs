@@ -327,7 +327,7 @@ fn forget_stuck_arrows(mut stuck: ResMut<StuckArrows>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monster_kinds::{MonsterKind, RED_SLIME};
+    use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
         collision::CollisionPlugin,
         combat::{CombatPlugin, Health},
@@ -364,7 +364,7 @@ mod tests {
     /// A monster that stands still, because the monsters' own steering isn't loaded.
     fn spawn_monster(app: &mut App, position: Vec3) -> Entity {
         app.world_mut()
-            .spawn(monster(MonsterKind::RedSlime, position))
+            .spawn(monster(MonsterKind::GreenSlime, position))
             .id()
     }
 
@@ -480,7 +480,7 @@ mod tests {
 
         let height = lowest_over_target.expect("an arrow passed over the target");
         assert!(
-            height < RED_SLIME.height,
+            height < GREEN_SLIME.height,
             "comes down low enough to hit: {height}"
         );
     }
@@ -498,7 +498,7 @@ mod tests {
         run_for(&mut app, Duration::from_secs_f32(longest + 0.2));
 
         let health = app.world().get::<Health>(monster).unwrap().0;
-        assert_eq!(health, RED_SLIME.health - ARROW_DAMAGE);
+        assert_eq!(health, GREEN_SLIME.health - ARROW_DAMAGE);
     }
 
     #[test]
@@ -519,7 +519,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            RED_SLIME.health - ARROW_DAMAGE
+            GREEN_SLIME.health - ARROW_DAMAGE
         );
         let push = app.world().get::<Knockback>(monster).unwrap().0;
         assert!(
@@ -567,7 +567,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            RED_SLIME.health
+            GREEN_SLIME.health
         );
         assert!(app.world().get_entity(arrow).is_ok());
     }
@@ -638,7 +638,7 @@ mod tests {
 
         assert_eq!(
             app.world().get::<Health>(monster).unwrap().0,
-            RED_SLIME.health
+            GREEN_SLIME.health
         );
         assert!(app.world().get_entity(arrow).is_ok());
     }

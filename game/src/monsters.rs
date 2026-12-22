@@ -86,7 +86,7 @@ mod tests {
         let start = Vec3::new(6.0, 0.0, -8.0);
         let monster = app
             .world_mut()
-            .spawn(monster(MonsterKind::RedSlime, start))
+            .spawn(monster(MonsterKind::GreenSlime, start))
             .id();
 
         for _ in 0..10 {

@@ -10,10 +10,11 @@ Monster definitions are separate from monster behavior, so the game can have sev
 ### Definitions
 - [x] A monster definition holds a kind's name, sprite, color, HP, coins dropped, speed, knockback, size and first wave
 - [x] Every monster carries its kind; its bundle, its walking speed and the archers' aim come from it
-- [x] Red slime: 3 HP, drops 1 coin. Green slime: 5 HP, 2 coins. Blue slime: 7 HP, 3 coins. All share the white slime sprite, tinted
+- [x] Green slime: 3 HP, drops 1 coin. Red slime: 5 HP, 2 coins. Blue slime: 7 HP, 3 coins. All share the white slime sprite, tinted
+- [x] The sprite is renamed from `monster.png` to `slime.png`
 
 ### Waves and loot
-- [x] Each spawned monster's kind is picked at random from the kinds unlocked in the current wave: green from wave 3, blue from wave 6
+- [x] Each spawned monster's kind is picked at random from the kinds unlocked in the current wave: red from wave 3, blue from wave 6
 - [x] Kills, by units or castle thorns, report how many coins drop, and that many coins bounce out
 
 ### Unit panel

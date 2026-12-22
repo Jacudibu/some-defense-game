@@ -459,7 +459,7 @@ fn update_health_bar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monster_kinds::{MonsterKind, RED_SLIME};
+    use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
         collision::CollisionPlugin,
         combat::CombatPlugin,
@@ -510,7 +510,7 @@ mod tests {
     fn spawn_monster_at_wall(app: &mut App) -> Entity {
         app.world_mut()
             .spawn(monster(
-                MonsterKind::RedSlime,
+                MonsterKind::GreenSlime,
                 Vec3::new(CASTLE_RADIUS + 0.3, 0.0, 0.0),
             ))
             .id()
@@ -600,7 +600,7 @@ mod tests {
         let monster = spawn_monster_at_wall(&mut app);
         app.update();
 
-        assert_eq!(monster_health(&app, monster), Some(RED_SLIME.health));
+        assert_eq!(monster_health(&app, monster), Some(GREEN_SLIME.health));
     }
 
     #[test]
@@ -612,14 +612,14 @@ mod tests {
 
         assert_eq!(
             monster_health(&app, monster),
-            Some(RED_SLIME.health - THORNS_DAMAGE_PER_LEVEL)
+            Some(GREEN_SLIME.health - THORNS_DAMAGE_PER_LEVEL)
         );
     }
 
     #[test]
     fn thorns_can_kill() {
         let mut app = app();
-        set_level(&mut app, Upgrade::CastleThorns, RED_SLIME.health as u32);
+        set_level(&mut app, Upgrade::CastleThorns, GREEN_SLIME.health as u32);
         let monster = spawn_monster_at_wall(&mut app);
         app.update();
 

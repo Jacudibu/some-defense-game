@@ -127,7 +127,7 @@ fn stay_on_ground(mut players: Query<&mut Transform, With<Player>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monster_kinds::{MonsterKind, RED_SLIME};
+    use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
         collision::CollisionPlugin,
         combat::{CombatPlugin, Health},
@@ -233,14 +233,14 @@ mod tests {
         let monster = app
             .world_mut()
             .spawn(monster(
-                MonsterKind::RedSlime,
+                MonsterKind::GreenSlime,
                 START_POSITION + Vec3::new(0.5, 0.0, 0.0),
             ))
             .id();
 
         app.update();
 
-        assert!(app.world().get::<Health>(monster).unwrap().0 < RED_SLIME.health);
+        assert!(app.world().get::<Health>(monster).unwrap().0 < GREEN_SLIME.health);
         assert!(
             app.world()
                 .get::<crate::combat::Recovering>(player)

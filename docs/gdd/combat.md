@@ -19,8 +19,8 @@ Monsters come in kinds. Every kind behaves the same: it walks straight to the ca
 
 | Kind | HP | Coins | First wave |
 |---|---|---|---|
-| Red slime | 3 | 1 | 1 |
-| Green slime | 5 | 2 | 3 |
+| Green slime | 3 | 1 | 1 |
+| Red slime | 5 | 2 | 3 |
 | Blue slime | 7 | 3 | 6 |
 
 All slimes share one white sprite, tinted with their color, and the same speed, knockback and size.

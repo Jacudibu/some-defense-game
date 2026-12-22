@@ -483,7 +483,7 @@ mod tests {
         let mut app = app();
         app.world_mut().spawn(collector(Vec3::new(0.0, 0.0, 10.0)));
         app.world_mut()
-            .spawn(monster(MonsterKind::RedSlime, Vec3::new(0.2, 0.0, 10.0)));
+            .spawn(monster(MonsterKind::GreenSlime, Vec3::new(0.2, 0.0, 10.0)));
         app.update();
 
         assert_eq!(

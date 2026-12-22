@@ -27,16 +27,16 @@ pub struct MonsterDefinition {
     pub first_wave: u32,
 }
 
-const SLIME_SPRITE: &str = "sprites/monster.png";
+const SLIME_SPRITE: &str = "sprites/slime.png";
 const SLIME_SPEED: f32 = 1.5;
 const SLIME_KNOCKBACK: f32 = 0.8;
 const SLIME_RADIUS: f32 = 0.45;
 const SLIME_HEIGHT: f32 = 1.2;
 
-pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
-    name: "Red slime",
+pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
+    name: "Green slime",
     sprite: SLIME_SPRITE,
-    color: Color::srgb(0.90, 0.25, 0.20),
+    color: Color::srgb(0.35, 0.75, 0.25),
     health: 3.0,
     coins: 1,
     speed: SLIME_SPEED,
@@ -46,13 +46,13 @@ pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
     first_wave: 1,
 };
 
-pub const GREEN_SLIME: MonsterDefinition = MonsterDefinition {
-    name: "Green slime",
-    color: Color::srgb(0.35, 0.75, 0.25),
+pub const RED_SLIME: MonsterDefinition = MonsterDefinition {
+    name: "Red slime",
+    color: Color::srgb(0.90, 0.25, 0.20),
     health: 5.0,
     coins: 2,
     first_wave: 3,
-    ..RED_SLIME
+    ..GREEN_SLIME
 };
 
 pub const BLUE_SLIME: MonsterDefinition = MonsterDefinition {
@@ -61,21 +61,21 @@ pub const BLUE_SLIME: MonsterDefinition = MonsterDefinition {
     health: 7.0,
     coins: 3,
     first_wave: 6,
-    ..RED_SLIME
+    ..GREEN_SLIME
 };
 
 /// A kind of monster. Every monster carries its kind as a component.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MonsterKind {
-    RedSlime,
     GreenSlime,
+    RedSlime,
     BlueSlime,
 }
 
 impl MonsterKind {
     pub const ALL: [MonsterKind; 3] = [
-        MonsterKind::RedSlime,
         MonsterKind::GreenSlime,
+        MonsterKind::RedSlime,
         MonsterKind::BlueSlime,
     ];
 
@@ -101,17 +101,17 @@ mod tests {
 
     #[test]
     fn slimes_get_tougher_and_richer() {
-        let [red, green, blue] = MonsterKind::ALL.map(MonsterKind::definition);
-        assert_eq!((red.health, red.coins), (3.0, 1));
-        assert_eq!((green.health, green.coins), (5.0, 2));
+        let [green, red, blue] = MonsterKind::ALL.map(MonsterKind::definition);
+        assert_eq!((green.health, green.coins), (3.0, 1));
+        assert_eq!((red.health, red.coins), (5.0, 2));
         assert_eq!((blue.health, blue.coins), (7.0, 3));
     }
 
     #[test]
     fn tougher_slimes_join_in_later_waves() {
         let kinds = |wave| MonsterKind::in_wave(wave).collect::<Vec<_>>();
-        assert_eq!(kinds(1), [MonsterKind::RedSlime]);
-        assert_eq!(kinds(3), [MonsterKind::RedSlime, MonsterKind::GreenSlime]);
+        assert_eq!(kinds(1), [MonsterKind::GreenSlime]);
+        assert_eq!(kinds(3), [MonsterKind::GreenSlime, MonsterKind::RedSlime]);
         assert_eq!(kinds(6), MonsterKind::ALL);
     }
 }

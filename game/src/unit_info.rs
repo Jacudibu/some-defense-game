@@ -335,7 +335,7 @@ mod tests {
         let defender = app.world_mut().spawn(knight(Vec3::ZERO)).id();
         let attacker = app
             .world_mut()
-            .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+            .spawn(monster(MonsterKind::GreenSlime, Vec3::ZERO))
             .id();
 
         let defender = identity(&app, defender).unwrap();

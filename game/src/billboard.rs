@@ -657,7 +657,7 @@ mod tests {
         let mut app = app_with_images();
         let unit = app
             .world_mut()
-            .spawn(sprite_appearance("sprites/monster.png", Color::BLACK))
+            .spawn(sprite_appearance("sprites/slime.png", Color::BLACK))
             .id();
         app.update();
 

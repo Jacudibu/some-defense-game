@@ -47,7 +47,7 @@ fn randomize_size(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monster_kinds::{MonsterKind, RED_SLIME};
+    use crate::monster_kinds::{GREEN_SLIME, MonsterKind};
     use crate::{
         archers::{ARROW_DAMAGE, ARROW_RADIUS, arrow},
         gold::coin,
@@ -62,7 +62,7 @@ mod tests {
     }
 
     fn monster_scale(app: &App, entity: Entity) -> f32 {
-        app.world().get::<Collider>(entity).unwrap().radius / RED_SLIME.radius
+        app.world().get::<Collider>(entity).unwrap().radius / GREEN_SLIME.radius
     }
 
     #[test]
@@ -71,7 +71,7 @@ mod tests {
         let monsters: Vec<Entity> = (0..50)
             .map(|_| {
                 app.world_mut()
-                    .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+                    .spawn(monster(MonsterKind::GreenSlime, Vec3::ZERO))
                     .id()
             })
             .collect();
@@ -90,15 +90,15 @@ mod tests {
         let mut app = app();
         let unit = app
             .world_mut()
-            .spawn(monster(MonsterKind::RedSlime, Vec3::ZERO))
+            .spawn(monster(MonsterKind::GreenSlime, Vec3::ZERO))
             .id();
         let scale = monster_scale(&app, unit);
 
         let collider = app.world().get::<Collider>(unit).unwrap();
         let appearance = app.world().get::<UnitAppearance>(unit).unwrap();
-        assert!((collider.height - RED_SLIME.height * scale).abs() < 1e-5);
-        assert!((appearance.size.y - RED_SLIME.height * scale).abs() < 1e-5);
-        assert!((appearance.shadow_radius / scale - RED_SLIME.height / 2.0).abs() < 1e-5);
+        assert!((collider.height - GREEN_SLIME.height * scale).abs() < 1e-5);
+        assert!((appearance.size.y - GREEN_SLIME.height * scale).abs() < 1e-5);
+        assert!((appearance.shadow_radius / scale - GREEN_SLIME.height / 2.0).abs() < 1e-5);
     }
 
     #[test]
