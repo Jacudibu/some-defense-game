@@ -32,7 +32,7 @@ pub fn monster(kind: MonsterKind, position: Vec3) -> impl Bundle {
             sprite: definition.sprite,
             color: definition.color,
             size: Vec2::new(definition.width, definition.height),
-            shadow_radius: definition.width / 2.0,
+            shadow_radius: definition.shadow_radius,
         },
         Collider {
             radius: definition.radius,
